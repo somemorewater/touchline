@@ -41,6 +41,7 @@ var/
 *.bak
 uploads/
 evidence/
+touchline-brand-kit/
 
 # Local development infrastructure and old prototype
 # (kept on disk, never published)

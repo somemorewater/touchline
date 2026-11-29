@@ -8,6 +8,7 @@ import { useActiveCompetition } from '@/features/competitions/CompetitionContext
 import { NotificationsMenu } from '@/features/notifications/NotificationsMenu';
 import { SearchButton } from './SearchDialog';
 import { ThemeToggle } from './ThemeToggle';
+import Image from 'next/image';
 import styles from './SiteHeader.module.css';
 
 const NAV = [
@@ -40,8 +41,7 @@ export function SiteHeader() {
       <header className={styles.header}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand} aria-label="TOUCHLINE home">
-            <span className={styles.mark} aria-hidden>T</span>
-            <span className={styles.word}>TOUCHLINE</span>
+            <Image className={styles.logo} src="/brand/touchline-lockup-reversed.svg" alt="TOUCHLINE" width={190} height={30} priority />
           </Link>
           <nav className={styles.nav} aria-label="Main">
             <ul id="main-nav">
