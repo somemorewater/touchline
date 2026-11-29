@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { DISPLAY_TIME_ZONE } from '@/types';
 
 export type PosterKind = 'matchday' | 'fulltime';
@@ -156,104 +157,13 @@ function setFulltimeFields(root: Document, data: PosterData): void {
   }
 }
 
-function gfMultiply(a: number, b: number): number {
-  let product = 0;
-  for (let i = 0; i < 8; i += 1) {
-    if ((b & 1) !== 0) product ^= a;
-    const high = a & 0x80;
-    a = (a << 1) & 0xff;
-    if (high) a ^= 0x1d;
-    b >>>= 1;
-  }
-  return product;
-}
-
-function reedSolomon(data: number[], degree: number): number[] {
-  let generator = [1];
-  let root = 1;
-  for (let i = 0; i < degree; i += 1) {
-    const next = Array(generator.length + 1).fill(0) as number[];
-    generator.forEach((coefficient, index) => {
-      next[index] = next[index]! ^ coefficient;
-      next[index + 1] = next[index + 1]! ^ gfMultiply(coefficient, root);
-    });
-    generator = next;
-    root = gfMultiply(root, 2);
-  }
-  const result = [...data, ...Array(degree).fill(0)] as number[];
-  for (let i = 0; i < data.length; i += 1) {
-    const factor = result[i]!;
-    if (factor) generator.forEach((coefficient, index) => { result[i + index] = result[i + index]! ^ gfMultiply(coefficient, factor); });
-  }
-  return result.slice(data.length);
-}
-
-function qrVersion4L(value: string): boolean[][] {
-  const bytes = new TextEncoder().encode(value);
-  if (bytes.length > 78) throw new Error('The public match URL is too long to encode in this poster QR code.');
-  const bits: number[] = [];
-  const append = (number: number, count: number) => {
-    for (let bit = count - 1; bit >= 0; bit -= 1) bits.push((number >>> bit) & 1);
-  };
-  append(0b0100, 4);
-  append(bytes.length, 8);
-  bytes.forEach((byte) => append(byte, 8));
-  const capacity = 80 * 8;
-  append(0, Math.min(4, capacity - bits.length));
-  while (bits.length % 8) bits.push(0);
-  const data: number[] = [];
-  for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((byte, bit) => (byte << 1) | bit, 0));
-  for (let pad = 0; data.length < 80; pad += 1) data.push(pad % 2 === 0 ? 0xec : 0x11);
-  const codewords = [...data, ...reedSolomon(data, 20)];
-  const size = 33;
-  const matrix: (boolean | null)[][] = Array.from({ length: size }, () => Array(size).fill(null));
-  const finder = (cx: number, cy: number) => {
-    for (let dy = -1; dy <= 7; dy += 1) for (let dx = -1; dx <= 7; dx += 1) {
-      const x = cx + dx; const y = cy + dy;
-      if (x >= 0 && x < size && y >= 0 && y < size) {
-        matrix[y]![x] = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6 &&
-          (dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4));
-      }
-    }
-  };
-  finder(0, 0); finder(size - 7, 0); finder(0, size - 7);
-  for (let i = 8; i < size - 8; i += 1) {
-    matrix[6]![i] = i % 2 === 0;
-    matrix[i]![6] = i % 2 === 0;
-  }
-  for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
-    matrix[26 + dy]![26 + dx] = Math.max(Math.abs(dx), Math.abs(dy)) !== 1;
-  }
-  const format = (() => {
-    const dataBits = 0b01000; // low error correction, mask 0
-    let remainder = dataBits << 10;
-    for (let bit = 14; bit >= 10; bit -= 1) if (((remainder >>> bit) & 1) !== 0) remainder ^= 0x537 << (bit - 10);
-    return ((dataBits << 10) | remainder) ^ 0x5412;
-  })();
-  for (let i = 0; i <= 5; i += 1) matrix[i]![8] = ((format >>> i) & 1) !== 0;
-  matrix[7]![8] = ((format >>> 6) & 1) !== 0;
-  matrix[8]![8] = ((format >>> 7) & 1) !== 0;
-  matrix[8]![7] = ((format >>> 8) & 1) !== 0;
-  for (let i = 9; i < 15; i += 1) matrix[8]![14 - i] = ((format >>> i) & 1) !== 0;
-  for (let i = 0; i < 8; i += 1) matrix[8]![size - 1 - i] = ((format >>> i) & 1) !== 0;
-  for (let i = 8; i < 15; i += 1) matrix[size - 15 + i]![8] = ((format >>> i) & 1) !== 0;
-  matrix[size - 8]![8] = true;
-
-  const stream = codewords.flatMap((byte) => Array.from({ length: 8 }, (_, i) => (byte >>> (7 - i)) & 1));
-  let bitIndex = 0;
-  for (let right = size - 1; right >= 1; right -= 2) {
-    if (right === 6) right -= 1;
-    for (let vert = 0; vert < size; vert += 1) {
-      const y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
-      for (let j = 0; j < 2; j += 1) {
-        const x = right - j;
-        if (matrix[y]![x] !== null) continue;
-        const raw = stream[bitIndex++] ?? 0;
-        matrix[y]![x] = (raw ^ (((x + y) % 2 === 0) ? 1 : 0)) !== 0;
-      }
-    }
-  }
-  return matrix.map((row) => row.map((cell) => Boolean(cell)));
+/** Uses a general QR encoder so production URLs are never truncated or shortened. */
+function qrMatrix(value: string): boolean[][] {
+  const qr = QRCode.create(value, { errorCorrectionLevel: 'L' });
+  const size = qr.modules.size;
+  return Array.from({ length: size }, (_, row) =>
+    Array.from({ length: size }, (_, column) => qr.modules.get(row, column) === 1),
+  );
 }
 
 function createQrGroup(root: Document, kind: PosterKind, publicUrl: string): void {
@@ -264,15 +174,23 @@ function createQrGroup(root: Document, kind: PosterKind, publicUrl: string): voi
   );
   if (!group) throw new Error('The QR placeholder was not found in the supplied poster template.');
   const frame = group.querySelector('g[fill="none"]')?.cloneNode(true);
-  const matrix = qrVersion4L(publicUrl);
+  let matrix: boolean[][];
+  try {
+    matrix = qrMatrix(publicUrl);
+  } catch {
+    throw new Error('The public match URL could not be encoded in the poster QR code.');
+  }
   const ns = 'http://www.w3.org/2000/svg';
   const origin = kind === 'matchday' ? 6 : 12.5;
-  const moduleSize = 1;
+  const frameWidth = kind === 'matchday' ? 44 : 58;
+  // Higher QR versions have more modules; scale them into the same frame and
+  // keep the existing quiet-zone margin on every side.
+  const moduleSize = Math.min(1, (frameWidth - 2 * origin) / matrix.length);
   group.replaceChildren();
   const background = root.createElementNS(ns, 'rect');
   background.setAttribute('x', '0'); background.setAttribute('y', '0');
-  background.setAttribute('width', kind === 'matchday' ? '44' : '58');
-  background.setAttribute('height', kind === 'matchday' ? '44' : '58');
+  background.setAttribute('width', String(frameWidth));
+  background.setAttribute('height', String(frameWidth));
   background.setAttribute('fill', '#fff');
   group.append(background);
   const commands: string[] = [];
