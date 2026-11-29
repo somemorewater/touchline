@@ -17,6 +17,7 @@ import type { MatchEvent, MatchStatus, MatchTeamStats, Player } from '@/types';
 import { useMatchDetail } from './hooks';
 import { formatClock, useMatchClock } from './useMatchClock';
 import { MatchLineups } from './MatchLineups';
+import { PosterActions } from './posters/PosterActions';
 import { useMatchLive, type LiveConnectionState } from './useMatchLive';
 import styles from './MatchCentre.module.css';
 
@@ -95,9 +96,31 @@ export function MatchCentre({ matchId }: { matchId: string }) {
   const { match, events, lineups, statistics, report } = q.data;
   const comp = compQ.data;
   const tz = DISPLAY_TIME_ZONE;
-  const home = teams.get(match.homeTeamId)?.name ?? 'Home team';
-  const away = teams.get(match.awayTeamId)?.name ?? 'Away team';
+  const homeTeam = teams.get(match.homeTeamId);
+  const awayTeam = teams.get(match.awayTeamId);
+  const home = homeTeam?.name ?? 'Home team';
+  const away = awayTeam?.name ?? 'Away team';
+  const publicMatch = Boolean(
+    comp?.visibility === 'public' &&
+    ['published', 'active', 'completed', 'archived'].includes(comp.status) &&
+    match.fixturePublishedAt &&
+    Date.parse(match.fixturePublishedAt) <= Date.now(),
+  );
   const player = (id?: string) => (id ? players.get(id)?.fullName ?? undefined : undefined);
+  const posterScorers = events.flatMap((event) => {
+    if (event.type !== 'goal' && event.type !== 'own-goal' && event.type !== 'penalty-scored') return [];
+    const scoringTeamId = event.type === 'own-goal'
+      ? event.teamId === match.homeTeamId ? match.awayTeamId : match.homeTeamId
+      : event.teamId;
+    const name = player(event.playerId);
+    if (!name || (scoringTeamId !== match.homeTeamId && scoringTeamId !== match.awayTeamId)) return [];
+    return [{
+      side: scoringTeamId === match.homeTeamId ? 'home' as const : 'away' as const,
+      minute: event.minute,
+      addedMinutes: event.addedMinutes,
+      name,
+    }];
+  });
   const timeline = [...events].sort((a, b) => a.minute - b.minute);
   const teamName = (id: string) => (id === match.homeTeamId ? home : away);
   const editorial = commentaryQ.data ?? [];
@@ -167,6 +190,19 @@ export function MatchCentre({ matchId }: { matchId: string }) {
   return (
     <>
       <p className={styles.crumbs}><Link href="/matches">Matches</Link></p>
+      {comp ? (
+        <PosterActions
+          match={match}
+          competitionName={comp.name}
+          publicMatch={publicMatch}
+          teamNamesAvailable={Boolean(homeTeam?.name && awayTeam?.name)}
+          home={home}
+          homeShort={homeTeam?.shortName}
+          away={away}
+          awayShort={awayTeam?.shortName}
+          scorers={posterScorers}
+        />
+      ) : null}
       <section className={styles.head} aria-labelledby="match-title">
         <h1 id="match-title" className="sr-only">{home} v {away}</h1>
         <div className={styles.team}><Crest name={home} size={56} /><span>{home}</span></div>

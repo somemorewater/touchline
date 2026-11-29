@@ -38,6 +38,8 @@ export interface Match {
   homeTeamId: Id;
   awayTeamId: Id;
   kickoffAt?: ISODateTime;
+  /** Fixture publication time, used to ensure poster QR links are anonymously readable. */
+  fixturePublishedAt?: ISODateTime | null;
   venue?: string;
   durationMinutes?: number;
   clockRunningAt?: string | null;

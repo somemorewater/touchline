@@ -181,6 +181,7 @@ function toMatch(fixture: FixtureDto, competitionId: string): Match {
     homeTeamId: fixture.homeTeam.id,
     awayTeamId: fixture.awayTeam.id,
     kickoffAt: fixture.scheduledAt ?? undefined,
+    fixturePublishedAt: fixture.publishedAt,
     venue: fixture.venue ?? undefined,
     durationMinutes: fixture.match?.durationMinutes ?? undefined,
     clockRunningAt: fixture.match?.clockRunningAt ?? null,
