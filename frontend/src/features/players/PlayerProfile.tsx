@@ -16,6 +16,7 @@ type StatKey =
   | 'starts'
   | 'substituteAppearances'
   | 'goals'
+  | 'assists'
   | 'yellowCards'
   | 'redCards'
   | 'cleanSheets';
@@ -25,6 +26,7 @@ const STATS: { key: StatKey; label: string }[] = [
   { key: 'starts', label: 'Starts' },
   { key: 'substituteAppearances', label: 'Substitute appearances' },
   { key: 'goals', label: 'Goals' },
+  { key: 'assists', label: 'Assists' },
   { key: 'yellowCards', label: 'Yellow cards' },
   { key: 'redCards', label: 'Red cards' },
   { key: 'cleanSheets', label: 'Clean sheets' },

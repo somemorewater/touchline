@@ -53,21 +53,38 @@ export async function listMatchSquad(auth: Parameters<typeof requireMatchRead>[0
     )
     .orderBy(teams.name, playerRegistrations.shirtNumber, players.fullName);
 
-  const lineupRows = await db
+  const lineupStatusRows = await db
     .select({
       status: lineups.status,
       teamRegistrationId: lineups.teamRegistrationId,
-      playerRegistrationId: lineupPlayers.playerRegistrationId,
-      role: lineupPlayers.role,
     })
     .from(lineups)
-    .innerJoin(lineupPlayers, eq(lineupPlayers.lineupId, lineups.id))
-    .where(
-      and(
-        eq(lineups.matchId, matchId),
-        inArray(lineups.status, ['submitted', 'confirmed', 'published', 'returned']),
-      ),
-    );
+    .where(eq(lineups.matchId, matchId));
+
+  const lineupStatusByTeam = new Map(
+    lineupStatusRows.map((row) => [row.teamRegistrationId, row.status]),
+  );
+  const officialTeamIds = lineupStatusRows
+    .filter((row) => row.status === 'confirmed' || row.status === 'published')
+    .map((row) => row.teamRegistrationId);
+
+  const lineupRows = officialTeamIds.length === 0
+    ? []
+    : await db
+        .select({
+          status: lineups.status,
+          teamRegistrationId: lineups.teamRegistrationId,
+          playerRegistrationId: lineupPlayers.playerRegistrationId,
+          role: lineupPlayers.role,
+        })
+        .from(lineups)
+        .innerJoin(lineupPlayers, eq(lineupPlayers.lineupId, lineups.id))
+        .where(
+          and(
+            eq(lineups.matchId, matchId),
+            inArray(lineups.status, ['confirmed', 'published']),
+          ),
+        );
 
   const roles = new Map<string, MatchSquadPlayer['lineupRole']>();
   for (const row of lineupRows) {
@@ -79,7 +96,10 @@ export async function listMatchSquad(auth: Parameters<typeof requireMatchRead>[0
   return {
     homeRegistrationId: context.scope.homeTeamRegistrationId,
     awayRegistrationId: context.scope.awayTeamRegistrationId,
-    hasLineup: lineupRows.length > 0,
+    hasLineup: lineupStatusRows.length > 0,
+    hasOfficialLineup: officialTeamIds.length > 0,
+    homeLineupStatus: lineupStatusByTeam.get(context.scope.homeTeamRegistrationId) ?? null,
+    awayLineupStatus: lineupStatusByTeam.get(context.scope.awayTeamRegistrationId) ?? null,
     players: rows.map((row) => ({
       registrationId: row.registrationId,
       playerId: row.playerId,

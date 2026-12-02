@@ -28,6 +28,7 @@ export function StatisticsView() {
     const stats = playerStats.data ?? [];
     return {
       goals: buildLeaderboard(stats, players, teams, 'goals'),
+      assists: buildLeaderboard(stats, players, teams, 'assists'),
       appearances: buildLeaderboard(stats, players, teams, 'appearances'),
       yellowCards: buildLeaderboard(stats, players, teams, 'yellowCards'),
       cleanSheets: buildLeaderboard(stats, players, teams, 'cleanSheets'),
@@ -86,6 +87,7 @@ export function StatisticsView() {
             {hasLeaders ? (
               <div className={styles.leaderGrid}>
                 <section><h3>Top scorers</h3><Leaderboard rows={leaders.goals} unit="goals" /></section>
+                <section><h3>Most assists</h3><Leaderboard rows={leaders.assists} unit="assists" /></section>
                 <section><h3>Most appearances</h3><Leaderboard rows={leaders.appearances} unit="apps" /></section>
                 <section><h3>Yellow cards</h3><Leaderboard rows={leaders.yellowCards} unit="cards" /></section>
                 <section><h3>Clean sheets</h3><Leaderboard rows={leaders.cleanSheets} unit="clean sheets" /></section>

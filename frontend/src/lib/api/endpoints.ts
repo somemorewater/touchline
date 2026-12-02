@@ -20,6 +20,7 @@ import type {
   FormationDto,
   GroupDto,
   LineupDto,
+  LineupReviewQueueDto,
   MatchDetailDto,
   MatchEventDto,
   MatchOverviewDto,
@@ -388,6 +389,7 @@ export const matchesApi = {
       teamRegistrationId?: string | null;
       playerRegistrationId?: string | null;
       secondaryPlayerRegistrationId?: string | null;
+      assistPlayerRegistrationId?: string | null;
       minute: number;
       addedMinutes?: number | null;
       description?: string | null;
@@ -541,6 +543,9 @@ export const lineupsApi = {
   },
   teamHistory(teamRegistrationId: string) {
     return request<Paginated<LineupDto>>(`/team-entries/${teamRegistrationId}/lineups`);
+  },
+  reviewQueue(query: { competitionId: string; seasonId?: string; limit?: number; offset?: number }) {
+    return request<LineupReviewQueueDto>('/lineups/review-queue', { query: query as Query });
   },
 };
 

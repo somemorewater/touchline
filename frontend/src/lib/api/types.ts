@@ -240,6 +240,7 @@ export interface MatchEventDto {
   teamRegistrationId: string | null;
   playerRegistrationId: string | null;
   secondaryPlayerRegistrationId: string | null;
+  assistPlayerRegistrationId: string | null;
   minute: number;
   addedMinutes: number | null;
   description: string | null;
@@ -297,6 +298,9 @@ export interface MatchSquadDto {
   homeRegistrationId: string;
   awayRegistrationId: string;
   hasLineup: boolean;
+  hasOfficialLineup: boolean;
+  homeLineupStatus: LineupStatus | null;
+  awayLineupStatus: LineupStatus | null;
   players: MatchSquadPlayerDto[];
 }
 
@@ -414,6 +418,43 @@ export interface LineupDto {
   players: LineupPlayerDto[];
 }
 
+export interface LineupReviewPlayerDto {
+  playerRegistrationId: string;
+  fullName: string;
+  shirtNumber: number | null;
+  position: LineupPosition | null;
+  role: 'starter' | 'substitute' | 'unavailable';
+  x: number | null;
+  y: number | null;
+  isCaptain: boolean;
+}
+
+export interface LineupReviewItemDto {
+  id: string;
+  matchId: string;
+  teamRegistrationId: string;
+  teamName: string;
+  opponentTeamName: string | null;
+  formation: string | null;
+  status: LineupStatus;
+  submittedAt: string | null;
+  confirmedAt: string | null;
+  publishedAt: string | null;
+  returnedAt: string | null;
+  returnReason: string | null;
+  scheduledAt: string | null;
+  fixtureStatus: string;
+  matchStatus: string;
+  players: LineupReviewPlayerDto[];
+}
+
+export interface LineupReviewQueueDto {
+  pending: LineupReviewItemDto[];
+  recent: LineupReviewItemDto[];
+  limit: number;
+  offset: number;
+}
+
 export interface FormationDto {
   id: string;
   segments: number[];
@@ -434,6 +475,7 @@ export interface PlayerStatisticsRowDto {
   starts: number;
   substituteAppearances: number;
   goals: number;
+  assists: number;
   penaltyGoals: number;
   ownGoals: number;
   yellowCards: number;
@@ -455,6 +497,7 @@ export interface PlayerStatisticsDetailDto {
     starts: number;
     substituteAppearances: number;
     goals: number;
+    assists: number;
     penaltyGoals: number;
     ownGoals: number;
     yellowCards: number;
@@ -495,7 +538,7 @@ export interface MatchStatisticsDto {
 }
 
 export interface PlayerRankingsDto {
-  metric: 'goals' | 'appearances' | 'yellow_cards' | 'red_cards' | 'clean_sheets';
+  metric: 'goals' | 'assists' | 'appearances' | 'yellow_cards' | 'red_cards' | 'clean_sheets';
   rows: {
     position: number;
     playerId: string;
@@ -504,6 +547,7 @@ export interface PlayerRankingsDto {
     value: number;
     appearances: number;
     goals: number;
+    assists: number;
     yellowCards: number;
     redCards: number;
     cleanSheets: number;
@@ -833,6 +877,7 @@ export interface LiveMatchUpdate {
     teamRegistrationId: string | null;
     playerRegistrationId: string | null;
     secondaryPlayerRegistrationId: string | null;
+    assistPlayerRegistrationId: string | null;
     minute: number;
     addedMinutes: number | null;
     description: string | null;

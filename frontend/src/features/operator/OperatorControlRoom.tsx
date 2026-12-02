@@ -62,6 +62,7 @@ export function OperatorControlRoom() {
   const [eventType, setEventType] = useState<string>('goal');
   const [teamId, setTeamId] = useState('');
   const [playerId, setPlayerId] = useState('');
+  const [assistId, setAssistId] = useState('');
   const [playerSearch, setPlayerSearch] = useState('');
   const [outgoingId, setOutgoingId] = useState('');
   const [incomingId, setIncomingId] = useState('');
@@ -152,6 +153,7 @@ export function OperatorControlRoom() {
     setReason('');
     setImportant(false);
     setPlayerId('');
+    setAssistId('');
     setPlayerSearch('');
     if (next === 'key') setEventType('chance');
     if (next === 'event') setEventType('goal');
@@ -196,9 +198,30 @@ export function OperatorControlRoom() {
       <option value={detail?.match.awayRegistration?.id ?? ''}>{detail?.match.awayTeam?.name ?? 'Away'}</option>
     </>
   );
-  const squadFor = (id: string) => (squad?.players ?? []).filter(
-    (entry) => entry.teamRegistrationId === id && entry.eligible,
-  );
+  const squadFor = (id: string) => {
+    const eligible = (squad?.players ?? []).filter(
+      (entry) => entry.teamRegistrationId === id && entry.eligible,
+    );
+    const status = id === squad?.homeRegistrationId
+      ? squad?.homeLineupStatus
+      : id === squad?.awayRegistrationId
+        ? squad?.awayLineupStatus
+        : null;
+    if (status === 'confirmed' || status === 'published') {
+      return eligible.filter((entry) => entry.lineupRole !== null);
+    }
+    return eligible;
+  };
+  const lineupStatusFor = (id: string) =>
+    id === squad?.homeRegistrationId
+      ? squad?.homeLineupStatus ?? null
+      : id === squad?.awayRegistrationId
+        ? squad?.awayLineupStatus ?? null
+        : null;
+  const officialLineupStatus = (id: string) => {
+    const status = lineupStatusFor(id);
+    return status === 'confirmed' || status === 'published';
+  };
   const activeTeamId = teamId || squad?.homeRegistrationId || detail?.match.homeRegistration?.id || '';
   const playerLabel = (entry: MatchSquadPlayerDto) =>
     `${entry.fullName} #${entry.shirtNumber ?? '–'}${entry.lineupRole ? ` (${entry.lineupRole})` : ''}`;
@@ -316,6 +339,7 @@ export function OperatorControlRoom() {
                           setTargetEntryId('');
                           setBody(event?.description ?? '');
                           setMinute(String(event?.minute ?? minute));
+                          setAssistId(event?.assistPlayerRegistrationId ?? '');
                           setDialog('correct');
                         }}>Correct</button>
                         <button type="button" className="tl-btn tl-btn-sm" onClick={() => {
@@ -349,6 +373,7 @@ export function OperatorControlRoom() {
             eventType,
             teamRegistrationId: teamId || selectedPlayer?.teamRegistrationId || null,
             playerRegistrationId: playerId || null,
+            assistPlayerRegistrationId: eventType === 'goal' ? assistId || null : null,
             minute: Number(minute),
             addedMinutes: addedMinutes ? Number(addedMinutes) : null,
             description: body || null,
@@ -368,7 +393,7 @@ export function OperatorControlRoom() {
             </select>
           </label>
           <label className="tl-field"><span className="tl-label">Team</span>
-            <select className="tl-select" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+            <select className="tl-select" value={teamId} onChange={(e) => { setTeamId(e.target.value); setAssistId(''); }}>
               <option value="">From selected player</option>{teamOptions()}
             </select>
           </label>
@@ -383,6 +408,7 @@ export function OperatorControlRoom() {
                 const next = (squad?.players ?? []).find((entry) => entry.registrationId === e.target.value);
                 setPlayerId(e.target.value);
                 if (next) setTeamId(next.teamRegistrationId);
+                if (e.target.value === assistId) setAssistId('');
               }}
               required={PLAYER_REQUIRED_EVENTS.has(eventType)}
             >
@@ -401,6 +427,23 @@ export function OperatorControlRoom() {
               })}
             </select>
           </label>
+          {eventType === 'goal' ? (
+            <label className={styles.wide}><span className="tl-label">Assist (optional)</span>
+              <select className="tl-select" value={assistId} onChange={(e) => setAssistId(e.target.value)}>
+                <option value="">No assist</option>
+                {squadFor(teamId || selectedPlayer?.teamRegistrationId || activeTeamId)
+                  .filter((entry) => entry.registrationId !== playerId)
+                  .map((entry) => <option key={entry.registrationId} value={entry.registrationId}>{playerLabel(entry)}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <p className="tl-muted">
+            {officialLineupStatus(activeTeamId)
+              ? 'Selectors use the approved lineup for this team.'
+              : lineupStatusFor(activeTeamId)
+                ? `This team’s lineup is ${lineupStatusFor(activeTeamId)?.replaceAll('_', ' ')}; it is not approved, so selectors fall back to approved registrations.`
+                : 'No lineup has been submitted for this team, so selectors fall back to approved registrations.'}
+          </p>
           {!squad || squad.players.length === 0 ? (
             <p className="tl-muted">No eligible players found for this match. {squad?.hasLineup === false ? 'Approved, eligible registrations are used when no lineup has been submitted.' : ''}</p>
           ) : null}
@@ -433,6 +476,13 @@ export function OperatorControlRoom() {
           <label className="tl-field"><span className="tl-label">Team</span>
             <select className="tl-select" value={teamId} onChange={(e) => { setTeamId(e.target.value); setOutgoingId(''); setIncomingId(''); }}>{teamOptions()}</select>
           </label>
+          <p className="tl-muted">
+            {officialLineupStatus(activeTeamId)
+              ? 'Only starters and substitutes from the approved lineup are listed.'
+              : lineupStatusFor(activeTeamId)
+                ? `This team’s lineup is ${lineupStatusFor(activeTeamId)?.replaceAll('_', ' ')}; substitution roles require an approved lineup.`
+                : 'No approved lineup is available for this team, so the player lists may be empty.'}
+          </p>
           <label className="tl-field"><span className="tl-label">Player off</span>
             <select className="tl-select" value={outgoingId} onChange={(e) => setOutgoingId(e.target.value)}>
               <option value="">Select</option>
@@ -532,7 +582,12 @@ export function OperatorControlRoom() {
         onConfirm={() => run('correct', async () => {
           if (targetEvent) {
             await matchesApi.correctEvent(activeId, targetEvent.id, {
-              minute: Number(minute), description: body, reason: reason || 'Operator correction',
+              minute: Number(minute),
+              description: body,
+              ...(targetEvent.eventType === 'goal'
+                ? { assistPlayerRegistrationId: assistId || null }
+                : {}),
+              reason: reason || 'Operator correction',
             });
           } else {
             await commentaryApi.update(activeId, targetEntryId, { body });
@@ -545,6 +600,20 @@ export function OperatorControlRoom() {
       >
         <div className={styles.formGrid}>
           <label className="tl-field"><span className="tl-label">Minute</span><input className="tl-input" type="number" min={0} max={150} value={minute} onChange={(e) => setMinute(e.target.value)} /></label>
+          {targetEvent?.eventType === 'goal' ? (
+            <label className="tl-field"><span className="tl-label">Assist (optional)</span>
+              <select className="tl-select" value={assistId} onChange={(e) => setAssistId(e.target.value)}>
+                <option value="">No assist</option>
+                {squadFor(
+                  targetEvent.teamRegistrationId
+                    ?? squad?.players.find((entry) => entry.registrationId === targetEvent.playerRegistrationId)?.teamRegistrationId
+                    ?? '',
+                )
+                  .filter((entry) => entry.registrationId !== targetEvent.playerRegistrationId)
+                  .map((entry) => <option key={entry.registrationId} value={entry.registrationId}>{playerLabel(entry)}</option>)}
+              </select>
+            </label>
+          ) : null}
           <label className="tl-field"><span className="tl-label">Reason</span><input className="tl-input" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
           <label className={styles.wide}><span className="tl-label">Text</span><textarea className="tl-textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} /></label>
         </div>

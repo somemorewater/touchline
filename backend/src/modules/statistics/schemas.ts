@@ -41,7 +41,7 @@ export const playerRankingsQuerySchema = z
     from: dateOnlySchema.optional(),
     to: dateOnlySchema.optional(),
     metric: z
-      .enum(['goals', 'appearances', 'yellow_cards', 'red_cards', 'clean_sheets'])
+      .enum(['goals', 'assists', 'appearances', 'yellow_cards', 'red_cards', 'clean_sheets'])
       .default('goals'),
     limit: z.coerce.number().int().min(1).max(100).default(20),
     offset: z.coerce.number().int().min(0).default(0),

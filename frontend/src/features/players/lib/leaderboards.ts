@@ -3,6 +3,7 @@ import type { Player, PlayerStatistics, Team } from '@/types';
 
 export type PlayerMetric =
   | 'goals'
+  | 'assists'
   | 'appearances'
   | 'yellowCards'
   | 'redCards'

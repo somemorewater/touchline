@@ -1,0 +1,5 @@
+ALTER TABLE "match_events" ADD COLUMN "assist_player_registration_id" uuid;--> statement-breakpoint
+ALTER TABLE "match_events" ADD CONSTRAINT "match_events_assist_player_registration_id_player_registrations_id_fk" FOREIGN KEY ("assist_player_registration_id") REFERENCES "public"."player_registrations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "match_event_assist_player_idx" ON "match_events" USING btree ("assist_player_registration_id","match_id");--> statement-breakpoint
+ALTER TABLE "match_events" ADD CONSTRAINT "match_event_assist_goal_check" CHECK ("match_events"."assist_player_registration_id" is null or ("match_events"."event_type" = 'goal' and "match_events"."player_registration_id" is not null));--> statement-breakpoint
+ALTER TABLE "match_events" ADD CONSTRAINT "match_event_assist_distinct_check" CHECK ("match_events"."assist_player_registration_id" is null or "match_events"."player_registration_id" is null or "match_events"."assist_player_registration_id" <> "match_events"."player_registration_id");

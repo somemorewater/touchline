@@ -252,6 +252,16 @@ function toEvent(
         : '',
     };
   }
+  if (type === 'goal') {
+    return {
+      ...base,
+      type,
+      playerId,
+      assistPlayerId: dto.assistPlayerRegistrationId
+        ? registrationPlayer.get(dto.assistPlayerRegistrationId) ?? undefined
+        : undefined,
+    };
+  }
   return { ...base, type, playerId };
 }
 
@@ -319,10 +329,10 @@ function toPlayerStatistics(
     appearances: { state: 'known', value: row.appearances },
     starts: { state: 'known', value: row.starts },
     substituteAppearances: { state: 'known', value: row.substituteAppearances },
-    // The backend computes no minutes or assists. Never invent them.
+    // The backend computes no minutes. Never invent them.
     minutesPlayed: notRecorded,
     goals: { state: 'known', value: row.goals },
-    assists: notRecorded,
+    assists: { state: 'known', value: row.assists },
     yellowCards: { state: 'known', value: row.yellowCards },
     redCards: { state: 'known', value: row.redCards },
     cleanSheets: { state: 'known', value: row.cleanSheets },

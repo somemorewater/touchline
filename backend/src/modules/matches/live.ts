@@ -7,6 +7,7 @@ export interface LiveEventPayload {
   teamRegistrationId: string | null;
   playerRegistrationId: string | null;
   secondaryPlayerRegistrationId: string | null;
+  assistPlayerRegistrationId: string | null;
   minute: number;
   addedMinutes: number | null;
   description: string | null;
@@ -35,6 +36,7 @@ export function sanitizeEvent(event: {
   teamRegistrationId: string | null;
   playerRegistrationId: string | null;
   secondaryPlayerRegistrationId: string | null;
+  assistPlayerRegistrationId: string | null;
   minute: number;
   addedMinutes: number | null;
   description: string | null;
@@ -48,6 +50,7 @@ export function sanitizeEvent(event: {
     teamRegistrationId: event.teamRegistrationId,
     playerRegistrationId: event.playerRegistrationId,
     secondaryPlayerRegistrationId: event.secondaryPlayerRegistrationId,
+    assistPlayerRegistrationId: event.assistPlayerRegistrationId,
     minute: event.minute,
     addedMinutes: event.addedMinutes,
     description: event.description,

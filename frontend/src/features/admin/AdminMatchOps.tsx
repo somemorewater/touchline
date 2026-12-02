@@ -18,6 +18,7 @@ import {
 } from '@/features/official/OfficialWorkspace';
 import { useMatchLive } from '@/features/matches/useMatchLive';
 import { LineupPublishingPanel } from '@/features/lineups/LineupPublishingPanel';
+import { LineupReviewQueue } from '@/features/lineups/LineupReviewQueue';
 import {
   competitionsApi,
   fixturesApi,
@@ -44,6 +45,7 @@ const viewStatus = (status: string): MatchStatus => status.replaceAll('_', '-') 
 
 export function AdminMatchOps() {
   const { competition, season } = useActiveCompetition();
+  const { canIn } = useAuth();
 
   if (!competition || !season) {
     return (
@@ -58,6 +60,12 @@ export function AdminMatchOps() {
       title="Fixtures, matches and standings"
       description={`${competition.name} · ${season.label}. Fixtures become public matches when published; every lifecycle action is checked by the server.`}
     >
+      {canIn('lineups.manage', competition.id) ? (
+        <>
+          <LineupReviewQueue competitionId={competition.id} seasonId={season.id} />
+          <div className={styles.divider} />
+        </>
+      ) : null}
       <FixtureManagement competitionId={competition.id} seasonId={season.id} />
       <div className={styles.divider} />
       <StandingsPanel competitionId={competition.id} seasonId={season.id} />

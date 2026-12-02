@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../../database/client.js';
 import {
   auditLogs,
@@ -77,6 +77,7 @@ export interface StoredEvent {
   teamRegistrationId: string | null;
   playerRegistrationId: string | null;
   secondaryPlayerRegistrationId: string | null;
+  assistPlayerRegistrationId: string | null;
   minute: number;
   addedMinutes: number | null;
   description: string | null;
@@ -102,6 +103,7 @@ function shapeEvent(event: StoredEvent, includeAudit: boolean) {
     teamRegistrationId: event.teamRegistrationId,
     playerRegistrationId: event.playerRegistrationId,
     secondaryPlayerRegistrationId: event.secondaryPlayerRegistrationId,
+    assistPlayerRegistrationId: event.assistPlayerRegistrationId,
     minute: event.minute,
     addedMinutes: event.addedMinutes,
     description: event.description,
@@ -163,11 +165,50 @@ async function loadPlayer(
   return player;
 }
 
+/**
+ * When a team has an approved lineup, only players named in it may receive
+ * credit for an assist. Before approval, the existing eligible-registration
+ * fallback remains in force so goals can still be recorded.
+ */
+async function assertAssistInOfficialLineup(
+  executor: Executor,
+  matchId: string,
+  teamRegistrationId: string,
+  playerRegistrationId: string,
+): Promise<void> {
+  const [lineup] = await executor
+    .select({ id: lineups.id })
+    .from(lineups)
+    .where(
+      and(
+        eq(lineups.matchId, matchId),
+        eq(lineups.teamRegistrationId, teamRegistrationId),
+        inArray(lineups.status, ['confirmed', 'published']),
+      ),
+    )
+    .limit(1);
+  if (!lineup) return;
+  const [player] = await executor
+    .select({ role: lineupPlayers.role })
+    .from(lineupPlayers)
+    .where(
+      and(
+        eq(lineupPlayers.lineupId, lineup.id),
+        eq(lineupPlayers.playerRegistrationId, playerRegistrationId),
+      ),
+    )
+    .limit(1);
+  if (!player || player.role === 'unavailable') {
+    throw badRequest('The assisting player is not in the approved lineup.');
+  }
+}
+
 interface EventValues {
   eventType: MatchEventType;
   teamRegistrationId?: string | null | undefined;
   playerRegistrationId?: string | null | undefined;
   secondaryPlayerRegistrationId?: string | null | undefined;
+  assistPlayerRegistrationId?: string | null | undefined;
   minute: number;
   addedMinutes?: number | null | undefined;
   description?: string | null | undefined;
@@ -179,6 +220,7 @@ export interface ValidatedEvent {
   teamRegistrationId: string | null;
   playerRegistrationId: string | null;
   secondaryPlayerRegistrationId: string | null;
+  assistPlayerRegistrationId: string | null;
   minute: number;
   addedMinutes: number | null;
   description: string | null;
@@ -226,6 +268,33 @@ export async function validateEventValues(
       values.secondaryPlayerRegistrationId,
       teamId,
       context.scope.seasonId,
+    );
+  }
+
+  if (values.assistPlayerRegistrationId) {
+    if (values.eventType !== 'goal') {
+      throw badRequest('An assist can only be recorded for a goal.');
+    }
+    if (!values.playerRegistrationId) {
+      throw badRequest('An assist requires a goal scorer.');
+    }
+    if (values.assistPlayerRegistrationId === values.playerRegistrationId) {
+      throw badRequest('A player cannot assist their own goal.');
+    }
+    if (!teamId) {
+      throw badRequest('An assist requires an event team.');
+    }
+    await loadPlayer(
+      executor,
+      values.assistPlayerRegistrationId,
+      teamId,
+      context.scope.seasonId,
+    );
+    await assertAssistInOfficialLineup(
+      executor,
+      context.match.id,
+      teamId,
+      values.assistPlayerRegistrationId,
     );
   }
 
@@ -291,6 +360,7 @@ export async function validateEventValues(
     teamRegistrationId: teamId,
     playerRegistrationId: values.playerRegistrationId ?? null,
     secondaryPlayerRegistrationId: values.secondaryPlayerRegistrationId ?? null,
+    assistPlayerRegistrationId: values.assistPlayerRegistrationId ?? null,
     minute: values.minute,
     addedMinutes: values.addedMinutes ?? null,
     description: values.description ?? null,
@@ -304,6 +374,9 @@ function replayMatches(event: StoredEvent, input: MatchEventCreate): boolean {
   if ((input.addedMinutes ?? null) !== event.addedMinutes) return false;
   if ((input.playerRegistrationId ?? null) !== event.playerRegistrationId) return false;
   if ((input.secondaryPlayerRegistrationId ?? null) !== event.secondaryPlayerRegistrationId) {
+    return false;
+  }
+  if ((input.assistPlayerRegistrationId ?? null) !== event.assistPlayerRegistrationId) {
     return false;
   }
   if ((input.description ?? null) !== event.description) return false;
@@ -442,6 +515,10 @@ function mergedEventValues(event: StoredEvent, input: MatchEventCorrect): EventV
       input.secondaryPlayerRegistrationId !== undefined
         ? input.secondaryPlayerRegistrationId
         : event.secondaryPlayerRegistrationId,
+    assistPlayerRegistrationId:
+      input.assistPlayerRegistrationId !== undefined
+        ? input.assistPlayerRegistrationId
+        : event.assistPlayerRegistrationId,
     minute: input.minute ?? event.minute,
     addedMinutes:
       input.addedMinutes !== undefined ? input.addedMinutes : event.addedMinutes,

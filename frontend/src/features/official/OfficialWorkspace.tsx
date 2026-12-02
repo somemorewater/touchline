@@ -407,6 +407,7 @@ export function EventEntry({
   const [side, setSide] = useState<'home' | 'away' | ''>('home');
   const [playerId, setPlayerId] = useState('');
   const [secondaryId, setSecondaryId] = useState('');
+  const [assistId, setAssistId] = useState('');
   const [minute, setMinute] = useState('');
   const [added, setAdded] = useState('');
   const [description, setDescription] = useState('');
@@ -420,6 +421,17 @@ export function EventEntry({
     ? [detail.match.homeRegistration?.id, detail.match.awayRegistration?.id].indexOf(registrationId)
     : -1;
   const squad = squadIndex >= 0 ? squads[squadIndex] ?? [] : [];
+  const officialLineup = detail.lineups.find(
+    (lineup) =>
+      lineup.teamRegistrationId === registrationId &&
+      (lineup.status === 'confirmed' || lineup.status === 'published'),
+  );
+  const officialPlayerIds = new Set(
+    officialLineup?.players.map((player) => player.playerRegistrationId) ?? [],
+  );
+  const selectableSquad = officialLineup
+    ? squad.filter((entry) => officialPlayerIds.has(entry.id))
+    : squad;
   const isSubstitution = eventType === 'substitution';
 
   return (
@@ -436,6 +448,7 @@ export function EventEntry({
             teamRegistrationId: registrationId ?? null,
             playerRegistrationId: chosenPlayer,
             secondaryPlayerRegistrationId: isSubstitution ? secondary : null,
+            assistPlayerRegistrationId: eventType === 'goal' ? assistId || null : null,
             minute: Number(minute),
             addedMinutes: added === '' ? null : Number(added),
             description: description.trim() || null,
@@ -445,6 +458,7 @@ export function EventEntry({
           setDescription('');
           setPlayerId('');
           setSecondaryId('');
+          setAssistId('');
           onDone('Event recorded.');
         });
       }}
@@ -462,7 +476,7 @@ export function EventEntry({
         </label>
         <label className="tl-field">
           <span className="tl-label">Team</span>
-          <select className="tl-select" value={side} onChange={(event) => { setSide(event.target.value as 'home' | 'away' | ''); setPlayerId(''); setSecondaryId(''); }}>
+          <select className="tl-select" value={side} onChange={(event) => { setSide(event.target.value as 'home' | 'away' | ''); setPlayerId(''); setSecondaryId(''); setAssistId(''); }}>
             <option value="">Not team-specific</option>
             <option value="home">{detail.match.homeTeam?.name ?? 'Home team'}</option>
             <option value="away">{detail.match.awayTeam?.name ?? 'Away team'}</option>
@@ -470,17 +484,33 @@ export function EventEntry({
         </label>
         <label className="tl-field">
           <span className="tl-label">{isSubstitution ? 'Player off' : 'Player'}</span>
-          <select className="tl-select" value={playerId} onChange={(event) => setPlayerId(event.target.value)} disabled={!registrationId}>
+          <select className="tl-select" value={playerId} onChange={(event) => { setPlayerId(event.target.value); if (event.target.value === assistId) setAssistId(''); }} disabled={!registrationId}>
             <option value="">Not specified</option>
-            {squad.map((entry) => <option key={entry.id} value={entry.id}>{entry.player.fullName}</option>)}
+            {selectableSquad.map((entry) => <option key={entry.id} value={entry.id}>{entry.player.fullName}</option>)}
           </select>
         </label>
+        {eventType === 'goal' ? (
+          <label className="tl-field">
+            <span className="tl-label">Assist (optional)</span>
+            <select className="tl-select" value={assistId} onChange={(event) => setAssistId(event.target.value)} disabled={!registrationId}>
+              <option value="">No assist</option>
+              {selectableSquad.filter((entry) => entry.id !== playerId).map((entry) => <option key={entry.id} value={entry.id}>{entry.player.fullName}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {registrationId ? (
+          <p className="tl-muted">
+            {officialLineup
+              ? 'Selectors use this team’s approved lineup.'
+              : 'This team has no approved lineup, so selectors fall back to approved registrations.'}
+          </p>
+        ) : null}
         {isSubstitution ? (
           <label className="tl-field">
             <span className="tl-label">Player on</span>
             <select className="tl-select" value={secondaryId} onChange={(event) => setSecondaryId(event.target.value)} disabled={!registrationId}>
               <option value="">Not specified</option>
-              {squad.map((entry) => <option key={entry.id} value={entry.id}>{entry.player.fullName}</option>)}
+              {selectableSquad.map((entry) => <option key={entry.id} value={entry.id}>{entry.player.fullName}</option>)}
             </select>
           </label>
         ) : null}

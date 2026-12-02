@@ -40,6 +40,7 @@ export interface PlayerStatisticsRow {
   starts: number;
   substituteAppearances: number;
   goals: number;
+  assists: number;
   penaltyGoals: number;
   ownGoals: number;
   yellowCards: number;
@@ -91,6 +92,7 @@ function emptyPlayerRow(meta: RegistrationMeta): PlayerStatisticsRow {
     starts: 0,
     substituteAppearances: 0,
     goals: 0,
+    assists: 0,
     penaltyGoals: 0,
     ownGoals: 0,
     yellowCards: 0,
@@ -209,6 +211,7 @@ export async function aggregatePlayerStatistics(
       teamRegistrationId: matchEvents.teamRegistrationId,
       playerRegistrationId: matchEvents.playerRegistrationId,
       secondaryPlayerRegistrationId: matchEvents.secondaryPlayerRegistrationId,
+      assistPlayerRegistrationId: matchEvents.assistPlayerRegistrationId,
     })
     .from(matchEvents)
     .where(
@@ -224,6 +227,9 @@ export async function aggregatePlayerStatistics(
     if (row.playerRegistrationId) registrationIds.add(row.playerRegistrationId);
     if (row.secondaryPlayerRegistrationId) {
       registrationIds.add(row.secondaryPlayerRegistrationId);
+    }
+    if (row.assistPlayerRegistrationId) {
+      registrationIds.add(row.assistPlayerRegistrationId);
     }
   }
   const metadata = await loadRegistrationMetadata(executor, [...registrationIds]);
@@ -298,6 +304,10 @@ export async function aggregatePlayerStatistics(
         break;
       default:
         break;
+    }
+    if (event.eventType === 'goal' && event.assistPlayerRegistrationId) {
+      const assistant = ensure(event.assistPlayerRegistrationId);
+      if (assistant) assistant.assists += 1;
     }
   }
 
@@ -426,6 +436,7 @@ function sumPlayerRows(rows: PlayerStatisticsRow[]): Omit<PlayerStatisticsRow, '
     starts: 0,
     substituteAppearances: 0,
     goals: 0,
+    assists: 0,
     penaltyGoals: 0,
     ownGoals: 0,
     yellowCards: 0,
@@ -439,6 +450,7 @@ function sumPlayerRows(rows: PlayerStatisticsRow[]): Omit<PlayerStatisticsRow, '
     totals.starts += row.starts;
     totals.substituteAppearances += row.substituteAppearances;
     totals.goals += row.goals;
+    totals.assists += row.assists;
     totals.penaltyGoals += row.penaltyGoals;
     totals.ownGoals += row.ownGoals;
     totals.yellowCards += row.yellowCards;
@@ -479,6 +491,7 @@ export async function getPlayerStatisticsDetail(
       substituteAppearances:
         existing.substituteAppearances + totals.substituteAppearances,
       goals: existing.goals + totals.goals,
+      assists: existing.assists + totals.assists,
       penaltyGoals: existing.penaltyGoals + totals.penaltyGoals,
       ownGoals: existing.ownGoals + totals.ownGoals,
       yellowCards: existing.yellowCards + totals.yellowCards,
@@ -540,6 +553,7 @@ export async function getPlayerRankings(
     existing.starts += row.starts;
     existing.substituteAppearances += row.substituteAppearances;
     existing.goals += row.goals;
+    existing.assists += row.assists;
     existing.penaltyGoals += row.penaltyGoals;
     existing.ownGoals += row.ownGoals;
     existing.yellowCards += row.yellowCards;
@@ -559,6 +573,8 @@ export async function getPlayerRankings(
         return row.redCards;
       case 'clean_sheets':
         return row.cleanSheets;
+      case 'assists':
+        return row.assists;
       case 'goals':
       default:
         return row.goals;
@@ -580,6 +596,7 @@ export async function getPlayerRankings(
       value: metricValue(row),
       appearances: row.appearances,
       goals: row.goals,
+      assists: row.assists,
       yellowCards: row.yellowCards,
       redCards: row.redCards,
       cleanSheets: row.cleanSheets,

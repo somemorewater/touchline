@@ -121,6 +121,7 @@ const eventColumns = {
   teamRegistrationId: matchEvents.teamRegistrationId,
   playerRegistrationId: matchEvents.playerRegistrationId,
   secondaryPlayerRegistrationId: matchEvents.secondaryPlayerRegistrationId,
+  assistPlayerRegistrationId: matchEvents.assistPlayerRegistrationId,
   minute: matchEvents.minute,
   addedMinutes: matchEvents.addedMinutes,
   description: matchEvents.description,

@@ -11,6 +11,7 @@ import {
   players,
   seasons,
   teamRegistrations,
+  teams,
 } from '../../database/schema/index.js';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import type { AuthContext } from '../../security/context.js';
@@ -169,10 +170,19 @@ async function loadEligibleRegistrations(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * A persisted lineup may predate the detailed tactical-position requirement.
+ * Keeping `null` intact lets callers distinguish "not recorded" from a real
+ * position instead of inventing one.
+ */
+export type LineupSelectionInput = Omit<LineupPlayerInput, 'position'> & {
+  position: LineupPlayerInput['position'] | null;
+};
+
 export interface ValidatedLineup {
   formation: FormationDefinition | null;
-  starters: LineupPlayerInput[];
-  substitutes: LineupPlayerInput[];
+  starters: LineupSelectionInput[];
+  substitutes: LineupSelectionInput[];
 }
 
 async function validateLineupSelection(
@@ -180,8 +190,8 @@ async function validateLineupSelection(
   scope: MatchScope,
   teamRegistrationId: string,
   formationId: string | null,
-  inputs: readonly LineupPlayerInput[],
-  options: { requireComplete: boolean },
+  inputs: readonly LineupSelectionInput[],
+  options: { requireComplete: boolean; requireSubstitutePositions?: boolean },
 ): Promise<ValidatedLineup> {
   const formation = getFormation(formationId);
   if (formationId && !formation) {
@@ -246,7 +256,10 @@ async function validateLineupSelection(
   const starters = inputs.filter((player) => player.role === 'starter');
   const substitutes = inputs.filter((player) => player.role === 'substitute');
 
-  if (substitutes.some((player) => !playerPositionCodes.includes(player.position as (typeof playerPositionCodes)[number]))) {
+  if (
+    options.requireSubstitutePositions !== false &&
+    substitutes.some((player) => !playerPositionCodes.includes(player.position as (typeof playerPositionCodes)[number]))
+  ) {
     throw badRequest('Every selected substitute needs a supported tactical position.');
   }
 
@@ -333,11 +346,11 @@ async function loadLineupWithPlayers(executor: Executor, lineupId: string) {
 
 function currentPlayersAsInput(
   rows: (typeof lineupPlayers.$inferSelect)[],
-): LineupPlayerInput[] {
+): LineupSelectionInput[] {
   return rows.map((player) => ({
     playerRegistrationId: player.playerRegistrationId,
     role: player.role === 'substitute' ? 'substitute' : 'starter',
-    position: (player.position ?? 'MF') as LineupPlayerInput['position'],
+    position: player.position as LineupSelectionInput['position'],
     shirtNumber: player.shirtNumber ?? 1,
     x: player.x === null ? null : Number(player.x),
     y: player.y === null ? null : Number(player.y),
@@ -530,7 +543,7 @@ export async function updateLineup(
     if (!updated) throw notFound('Lineup not found.');
 
     if (input.players !== undefined) {
-      await replacePlayers(tx, lineupId, context.scope, existing.teamRegistrationId, inputs);
+      await replacePlayers(tx, lineupId, context.scope, existing.teamRegistrationId, input.players);
     }
 
     await auditLineup(
@@ -624,9 +637,12 @@ export async function submitLineup(auth: AuthContext, lineupId: string, reason?:
 }
 
 export async function confirmLineup(auth: AuthContext, lineupId: string, reason?: string) {
-  const { context: initialContext } = await loadContextForLineup(lineupId);
+  const { context: initialContext, lineup: initialLineup } = await loadContextForLineup(lineupId);
   if (!canReviewLineups(auth, initialContext.scope.competitionId)) {
     throw forbidden('Confirming a lineup requires competition administrative scope.');
+  }
+  if (await isTeamCaptain(auth.userId, initialLineup.teamRegistrationId)) {
+    throw forbidden('You cannot confirm a lineup for a team you captain.');
   }
 
   const result = await transitionLineup(
@@ -636,6 +652,9 @@ export async function confirmLineup(auth: AuthContext, lineupId: string, reason?
       if (!canReviewLineups(auth, context.scope.competitionId)) {
         throw forbidden('Confirming a lineup requires competition administrative scope.');
       }
+      if (await isTeamCaptain(auth.userId, lineup.teamRegistrationId)) {
+        throw forbidden('You cannot confirm a lineup for a team you captain.');
+      }
       assertReviewable(context);
       if (lineup.status !== 'submitted') {
         throw conflict('Only submitted lineups can be confirmed.');
@@ -644,13 +663,17 @@ export async function confirmLineup(auth: AuthContext, lineupId: string, reason?
         .select()
         .from(lineupPlayers)
         .where(eq(lineupPlayers.lineupId, lineup.id));
+      // Approval reviews the persisted submission. Substitute tactical
+      // positions were required when the lineup was submitted; re-imposing
+      // that rule here would reject older submissions whose broad positions
+      // predate the detailed-position requirement.
       await validateLineupSelection(
         tx,
         context.scope,
         lineup.teamRegistrationId,
         lineup.formation,
         currentPlayersAsInput(roster),
-        { requireComplete: true },
+        { requireComplete: true, requireSubstitutePositions: false },
       );
     },
     {
@@ -721,13 +744,15 @@ export async function publishLineup(auth: AuthContext, lineupId: string) {
         throw conflict('Only a confirmed lineup can be published.');
       }
       const roster = await tx.select().from(lineupPlayers).where(eq(lineupPlayers.lineupId, lineup.id));
+      // Publishing follows approval: the persisted lineup was already
+      // accepted, so substitute positions are not re-required here either.
       await validateLineupSelection(
         tx,
         context.scope,
         lineup.teamRegistrationId,
         lineup.formation,
         currentPlayersAsInput(roster),
-        { requireComplete: true },
+        { requireComplete: true, requireSubstitutePositions: false },
       );
     },
     { status: 'published', publishedAt, publishedBy: auth.userId },
@@ -738,16 +763,22 @@ export async function publishLineup(auth: AuthContext, lineupId: string) {
 }
 
 export async function returnLineup(auth: AuthContext, lineupId: string, reason: string) {
-  const { context: initialContext } = await loadContextForLineup(lineupId);
+  const { context: initialContext, lineup: initialLineup } = await loadContextForLineup(lineupId);
   if (!canReviewLineups(auth, initialContext.scope.competitionId)) {
     throw forbidden('Returning a lineup requires competition administrative scope.');
+  }
+  if (await isTeamCaptain(auth.userId, initialLineup.teamRegistrationId)) {
+    throw forbidden('You cannot return a lineup for a team you captain.');
   }
   const result = await transitionLineup(
     auth,
     lineupId,
-    (_tx, context, lineup) => {
+    async (_tx, context, lineup) => {
       if (!canReviewLineups(auth, context.scope.competitionId)) {
         throw forbidden('Returning a lineup requires competition administrative scope.');
+      }
+      if (await isTeamCaptain(auth.userId, lineup.teamRegistrationId)) {
+        throw forbidden('You cannot return a lineup for a team you captain.');
       }
       assertReviewable(context);
       if (lineup.status !== 'submitted' && lineup.status !== 'confirmed' && lineup.status !== 'published') {
@@ -822,6 +853,135 @@ export async function withdrawLineup(auth: AuthContext, lineupId: string, reason
     reason ?? null,
   );
   return sanitizeLineup(result.lineup, result.players, true);
+}
+
+export async function getLineupReviewQueue(
+  auth: AuthContext,
+  query: { competitionId: string; seasonId?: string | undefined; limit: number; offset: number },
+) {
+  if (!canReviewLineups(auth, query.competitionId)) {
+    throw forbidden('Reviewing lineups requires competition administrative scope.');
+  }
+
+  const baseConditions: SQL[] = [
+    eq(seasons.competitionId, query.competitionId),
+  ];
+  if (query.seasonId) {
+    baseConditions.push(eq(teamRegistrations.seasonId, query.seasonId));
+  }
+
+  const load = async (statuses: string[]) => {
+    const rows = await db
+      .select({
+        lineup: lineups,
+        teamName: teams.name,
+        homeRegistrationId: fixtures.homeTeamRegistrationId,
+        awayRegistrationId: fixtures.awayTeamRegistrationId,
+        scheduledAt: fixtures.scheduledAt,
+        fixtureStatus: fixtures.status,
+        matchStatus: matches.status,
+      })
+      .from(lineups)
+      .innerJoin(teamRegistrations, eq(lineups.teamRegistrationId, teamRegistrations.id))
+      .innerJoin(teams, eq(teamRegistrations.teamId, teams.id))
+      .innerJoin(seasons, eq(teamRegistrations.seasonId, seasons.id))
+      .innerJoin(matches, eq(lineups.matchId, matches.id))
+      .innerJoin(fixtures, eq(matches.fixtureId, fixtures.id))
+      .where(and(...baseConditions, inArray(lineups.status, statuses)))
+      .orderBy(desc(lineups.submittedAt), desc(lineups.updatedAt))
+      .limit(query.limit)
+      .offset(query.offset);
+    return rows;
+  };
+
+  const [pendingRows, recentRows] = await Promise.all([
+    load(['submitted']),
+    load(['confirmed', 'published', 'returned']),
+  ]);
+  const rows = [...pendingRows, ...recentRows];
+
+  const registrationIds = new Set<string>();
+  for (const row of rows) {
+    registrationIds.add(row.homeRegistrationId);
+    registrationIds.add(row.awayRegistrationId);
+  }
+  const nameRows = registrationIds.size === 0
+    ? []
+    : await db
+        .select({ id: teamRegistrations.id, name: teams.name })
+        .from(teamRegistrations)
+        .innerJoin(teams, eq(teamRegistrations.teamId, teams.id))
+        .where(inArray(teamRegistrations.id, [...registrationIds]));
+  const teamNames = new Map(nameRows.map((row) => [row.id, row.name]));
+
+  const lineupIds = rows.map((row) => row.lineup.id);
+  const rosterRows = lineupIds.length === 0
+    ? []
+    : await db
+        .select({
+          lineupId: lineupPlayers.lineupId,
+          playerRegistrationId: lineupPlayers.playerRegistrationId,
+          fullName: players.fullName,
+          shirtNumber: lineupPlayers.shirtNumber,
+          position: lineupPlayers.position,
+          role: lineupPlayers.role,
+          x: lineupPlayers.x,
+          y: lineupPlayers.y,
+          isCaptain: lineupPlayers.isCaptain,
+        })
+        .from(lineupPlayers)
+        .innerJoin(
+          playerRegistrations,
+          eq(lineupPlayers.playerRegistrationId, playerRegistrations.id),
+        )
+        .innerJoin(players, eq(playerRegistrations.playerId, players.id))
+        .where(inArray(lineupPlayers.lineupId, lineupIds))
+        .orderBy(asc(lineupPlayers.role), asc(lineupPlayers.shirtNumber));
+  const rosters = new Map<string, typeof rosterRows>();
+  for (const player of rosterRows) {
+    rosters.set(player.lineupId, [...(rosters.get(player.lineupId) ?? []), player]);
+  }
+
+  const shape = (row: (typeof rows)[number]) => {
+    const opponentRegistrationId =
+      row.lineup.teamRegistrationId === row.homeRegistrationId
+        ? row.awayRegistrationId
+        : row.homeRegistrationId;
+    return {
+      id: row.lineup.id,
+      matchId: row.lineup.matchId,
+      teamRegistrationId: row.lineup.teamRegistrationId,
+      teamName: row.teamName,
+      opponentTeamName: teamNames.get(opponentRegistrationId) ?? null,
+      formation: row.lineup.formation,
+      status: row.lineup.status,
+      submittedAt: row.lineup.submittedAt,
+      confirmedAt: row.lineup.confirmedAt,
+      publishedAt: row.lineup.publishedAt,
+      returnedAt: row.lineup.returnedAt,
+      returnReason: row.lineup.returnReason,
+      scheduledAt: row.scheduledAt,
+      fixtureStatus: row.fixtureStatus,
+      matchStatus: row.matchStatus,
+      players: (rosters.get(row.lineup.id) ?? []).map((player) => ({
+        playerRegistrationId: player.playerRegistrationId,
+        fullName: player.fullName,
+        shirtNumber: player.shirtNumber,
+        position: player.position,
+        role: player.role,
+        x: player.x === null ? null : Number(player.x),
+        y: player.y === null ? null : Number(player.y),
+        isCaptain: player.isCaptain,
+      })),
+    };
+  };
+
+  return {
+    pending: pendingRows.map(shape),
+    recent: recentRows.map(shape),
+    limit: query.limit,
+    offset: query.offset,
+  };
 }
 
 export async function getMatchLineups(auth: AuthContext | null, matchId: string) {

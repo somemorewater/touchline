@@ -9,6 +9,7 @@ import {
   confirmLineup,
   createLineup,
   getLineup,
+  getLineupReviewQueue,
   getMatchLineups,
   listLineupHistory,
   publishLineup,
@@ -22,6 +23,7 @@ import {
   lineupHistoryQuerySchema,
   lineupListQuerySchema,
   lineupReturnSchema,
+  lineupReviewQueueQuerySchema,
   lineupReviewSchema,
   lineupUpdateSchema,
 } from './schemas.js';
@@ -66,6 +68,23 @@ export async function lineupRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const query = lineupListQuerySchema.parse(req.query);
       return ok(reply, await listLineupHistory(req.auth!, query));
+    },
+  );
+
+  app.get(
+    '/lineups/review-queue',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        ...secure,
+        summary: 'List lineups awaiting review and recently reviewed lineups',
+        querystring: jsonSchema(lineupReviewQueueQuerySchema),
+        response: { ...successResponse(), ...errorResponse },
+      },
+    },
+    async (req, reply) => {
+      const query = lineupReviewQueueQuerySchema.parse(req.query);
+      return ok(reply, await getLineupReviewQueue(req.auth!, query));
     },
   );
 

@@ -837,6 +837,7 @@ async function eventSnapshot(executor: Transaction | typeof db, matchId: string)
       teamRegistrationId: matchEvents.teamRegistrationId,
       playerRegistrationId: matchEvents.playerRegistrationId,
       secondaryPlayerRegistrationId: matchEvents.secondaryPlayerRegistrationId,
+      assistPlayerRegistrationId: matchEvents.assistPlayerRegistrationId,
       minute: matchEvents.minute,
       addedMinutes: matchEvents.addedMinutes,
       voidedAt: matchEvents.voidedAt,

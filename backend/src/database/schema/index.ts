@@ -211,6 +211,7 @@ export const matchEvents = pgTable('match_events',{
   teamRegistrationId:uuid('team_registration_id').references(()=>teamRegistrations.id,{onDelete:'restrict'}),
   playerRegistrationId:uuid('player_registration_id').references(()=>playerRegistrations.id,{onDelete:'restrict'}),
   secondaryPlayerRegistrationId:uuid('secondary_player_registration_id').references(()=>playerRegistrations.id,{onDelete:'restrict'}),
+  assistPlayerRegistrationId:uuid('assist_player_registration_id').references(()=>playerRegistrations.id,{onDelete:'restrict'}),
   minute:integer('minute').notNull(),
   addedMinutes:integer('added_minutes'),
   description:text('description'),
@@ -229,12 +230,15 @@ export const matchEvents = pgTable('match_events',{
   index('match_event_order_idx').on(t.matchId,t.minute,t.createdAt),
   index('match_event_player_idx').on(t.playerRegistrationId,t.matchId),
   index('match_event_secondary_player_idx').on(t.secondaryPlayerRegistrationId,t.matchId),
+  index('match_event_assist_player_idx').on(t.assistPlayerRegistrationId,t.matchId),
   index('match_event_team_idx').on(t.teamRegistrationId,t.matchId),
   check('match_event_type_check', sql`${t.eventType} in ('goal','own-goal','yellow-card','second-yellow','red-card','substitution','injury','penalty-awarded','penalty-scored','penalty-missed','kickoff','half-time','full-time')`),
   check('match_event_minute_check', sql`${t.minute} between 0 and 150`),
   check('match_event_added_minutes_check', sql`${t.addedMinutes} is null or ${t.addedMinutes} between 0 and 30`),
   check('match_event_distinct_players_check', sql`${t.playerRegistrationId} is null or ${t.secondaryPlayerRegistrationId} is null or ${t.playerRegistrationId} <> ${t.secondaryPlayerRegistrationId}`),
   check('match_event_substitution_players_check', sql`${t.eventType} <> 'substitution' or (${t.playerRegistrationId} is not null and ${t.secondaryPlayerRegistrationId} is not null)`),
+  check('match_event_assist_goal_check', sql`${t.assistPlayerRegistrationId} is null or (${t.eventType} = 'goal' and ${t.playerRegistrationId} is not null)`),
+  check('match_event_assist_distinct_check', sql`${t.assistPlayerRegistrationId} is null or ${t.playerRegistrationId} is null or ${t.assistPlayerRegistrationId} <> ${t.playerRegistrationId}`),
 ]);
 
 /** Editorial records. They never modify official scores or match events. */
