@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Bell, ChevronDown, Search } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { MatchRow } from '@/components/ui/MatchRow';
@@ -56,6 +57,8 @@ export function MatchesView() {
     return [...map.entries()];
   }, [rows, tz]);
 
+  const leagueName = (id?: string) => leaguesQ.data?.find((league) => league.id === id)?.name ?? competition?.name ?? 'Matches';
+
   const filtersActive = status !== 'all' || leagueId || teamId || date || text;
   const reset = () => { setStatus('all'); setLeagueId(''); setTeamId(''); setDate(''); setText(''); };
 
@@ -72,7 +75,7 @@ export function MatchesView() {
       </div>
 
       <div className={styles.controls}>
-        <label>Search<input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Team or venue" /></label>
+        <label className={styles.search}><span className="sr-only">Search</span><Search size={18} aria-hidden="true" /><input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search teams or venues" /></label>
         <label>League
           <select value={leagueId} onChange={(e) => setLeagueId(e.target.value)}>
             <option value="">All leagues</option>
@@ -103,12 +106,30 @@ export function MatchesView() {
           <EmptyState title="No matches fit these filters" action={filtersActive ? <button type="button" className={styles.reset} onClick={reset}>Clear filters</button> : undefined}>Try a different status, team or date.</EmptyState>
         )
       ) : (
-        byDay.map(([key, list]) => (
-          <section key={key} className={styles.day}>
-            <h2>{formatDay(list[0]?.kickoffAt, tz)}</h2>
-            <div className={styles.list}>{list.map((m) => <MatchRow key={m.id} match={m} teams={teams} tz={tz} showDay={false} />)}</div>
-          </section>
-        ))
+        byDay.map(([key, list]) => {
+          const leagueGroups = new Map<string, Match[]>();
+          for (const match of list) {
+            const group = match.leagueId ?? 'competition';
+            leagueGroups.set(group, [...(leagueGroups.get(group) ?? []), match]);
+          }
+          return (
+            <section key={key} className={styles.day}>
+              <h2>{formatDay(list[0]?.kickoffAt, tz)}</h2>
+              <div className={styles.groups}>
+                {[...leagueGroups.entries()].map(([leagueIdForGroup, groupMatches], index) => (
+                  <div className={styles.list} key={leagueIdForGroup}>
+                    <div className={`${styles.groupHead} ${styles[`tint${index % 3}`]}`}>
+                      <span className={styles.groupTitle}><span className={styles.flag} aria-hidden="true">⚽</span>{leagueName(leagueIdForGroup === 'competition' ? undefined : leagueIdForGroup)}</span>
+                      <button type="button" className={styles.notify} aria-label={`Notify me about ${leagueName(leagueIdForGroup === 'competition' ? undefined : leagueIdForGroup)}`}><Bell size={14} /> Notify me</button>
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </div>
+                    {groupMatches.map((m) => <MatchRow key={m.id} match={m} teams={teams} tz={tz} showDay={false} competitionName={leagueName(m.leagueId)} />)}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })
       )}
     </>
   );

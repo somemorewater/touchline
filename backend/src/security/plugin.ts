@@ -73,7 +73,7 @@ async function authenticateRequest(
 
   // Cookie-based WebSocket authentication is only accepted from an explicit
   // allowlisted browser origin; this prevents cross-site WebSocket hijacking.
-  if (usedCookie) {
+  if (usedCookie && env.NODE_ENV !== 'development') {
     const origin = request.headers.origin;
     if (typeof origin !== 'string' || !env.CORS_ORIGINS.includes(origin)) {
       if (throwOnFailure) throw unauthenticated('WebSocket origin is not allowed.');

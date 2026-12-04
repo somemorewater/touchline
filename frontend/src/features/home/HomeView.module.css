@@ -1,13 +1,13 @@
-.mast { position: relative; isolation: isolate; overflow: hidden; background: var(--pitch); color: var(--pitch-ink); border-radius: var(--radius-lg); padding: var(--space-6); margin-bottom: var(--space-6); }
-.mast::after { content: ''; position: absolute; right: -120px; top: -140px; width: 320px; height: 320px; z-index: -1; border: 1px solid rgba(255,255,255,.12); border-radius: 50%; pointer-events: none; }
+.mast { position: relative; isolation: isolate; overflow: hidden; background-color: var(--brand); background-image: linear-gradient(color-mix(in srgb, var(--brand) 48%, transparent), color-mix(in srgb, var(--brand) 48%, transparent)), url('/hero-bg.webp'); background-position: center; background-size: cover; color: var(--brand-ink); border-radius: 32px; padding: clamp(28px, 6vw, 56px); margin-bottom: var(--space-6); box-shadow: var(--shadow-card); }
+.mast::after { content: ''; position: absolute; right: -120px; top: -140px; width: 320px; height: 320px; z-index: -1; border: 1px solid color-mix(in srgb, var(--brand-ink) 18%, transparent); border-radius: 50%; pointer-events: none; }
 /* Centre-circle and halfway-line markings: the one decorative idea on the page. */
 .circle { display: none; }
 .circle::before { content: ''; position: absolute; left: 50%; top: -60px; bottom: -60px; width: 2px; background: rgba(232, 241, 228, 0.16); }
 .mastText { position: relative; max-width: 640px; }
-.season { color: var(--brand); font-weight: 600; font-size: var(--text-sm); margin-bottom: var(--space-2); }
+.season { color: color-mix(in srgb, var(--brand-ink) 70%, transparent); font-weight: 700; font-size: var(--text-sm); margin-bottom: var(--space-2); }
 .mast h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -0.02em; }
-.lead { margin-top: var(--space-3); color: rgba(232, 241, 228, 0.82); max-width: 54ch; }
-.facts { margin-top: var(--space-4); font-size: var(--text-sm); color: rgba(232, 241, 228, 0.7); }
+.lead { margin-top: var(--space-3); color: color-mix(in srgb, var(--brand-ink) 72%, transparent); max-width: 54ch; }
+.facts { margin-top: var(--space-4); font-size: var(--text-sm); color: color-mix(in srgb, var(--brand-ink) 72%, transparent); }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .stack { display: grid; gap: var(--space-4); }
 .news { list-style: none; margin: 0; padding: 0; border: 1px solid var(--glass-edge); border-radius: var(--radius-md); background: var(--surface-2); box-shadow: var(--shadow-card); }

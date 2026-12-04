@@ -114,7 +114,12 @@ export async function buildApp() {
   });
 
   await app.register(helmet);
-  await app.register(cors, { origin: env.CORS_ORIGINS, credentials: true });
+  // Development frontends may run on any local port; production and tests keep
+  // the explicit CORS_ORIGINS allowlist.
+  await app.register(cors, {
+    origin: env.NODE_ENV === 'development' ? true : env.CORS_ORIGINS,
+    credentials: true,
+  });
   await app.register(cookie);
   await app.register(jwt, {
     secret: env.JWT_ACCESS_SECRET,

@@ -41,7 +41,8 @@ export function SiteHeader() {
       <header className={styles.header}>
         <div className={styles.inner}>
           <Link href="/" className={styles.brand} aria-label="TOUCHLINE home">
-            <Image className={styles.logo} src="/brand/touchline-lockup-reversed.svg" alt="TOUCHLINE" width={190} height={30} priority />
+            <Image className={`${styles.logo} ${styles.logoLight}`} src="/brand/touchline-lockup-full-color.svg" alt="TOUCHLINE" width={190} height={30} priority />
+            <Image className={`${styles.logo} ${styles.logoDark}`} src="/brand/touchline-lockup-reversed.svg" alt="TOUCHLINE" width={190} height={30} priority />
           </Link>
           <nav className={styles.nav} aria-label="Main">
             <ul id="main-nav">

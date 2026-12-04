@@ -618,7 +618,7 @@ export const announcementsApi = {
     });
     return result.data;
   },
-  manage(query: { competitionId?: string; seasonId?: string; status?: string; audience?: string; limit?: number } = {}) {
+  manage(query: { scope?: string; competitionId?: string; seasonId?: string; status?: string; audience?: string; limit?: number } = {}) {
     return request<Paginated<AnnouncementDto>>('/announcements/manage', { query: query as Query });
   },
   create(input: {

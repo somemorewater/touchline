@@ -1,6 +1,6 @@
 'use client';
 
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { THEME_KEY } from '@/lib/theme-script';
 import styles from './ThemeToggle.module.css';
@@ -39,7 +39,6 @@ export function ThemeToggle() {
   const opts: { value: Pref; label: string; icon: React.ReactNode }[] = [
     { value: 'light', label: 'Light theme', icon: <Sun size={16} aria-hidden /> },
     { value: 'dark', label: 'Dark theme', icon: <Moon size={16} aria-hidden /> },
-    { value: 'system', label: 'Match system theme', icon: <Monitor size={16} aria-hidden /> },
   ];
   return (
     <div className={styles.group} role="group" aria-label="Theme">

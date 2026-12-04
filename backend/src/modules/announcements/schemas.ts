@@ -59,6 +59,7 @@ export const announcementListQuerySchema = z
 
 export const announcementManageQuerySchema = z
   .object({
+    scope: z.enum(['general', 'competition']).optional(),
     competitionId: uuidSchema.optional(),
     seasonId: uuidSchema.optional(),
     status: z.enum(['draft', 'published', 'archived']).optional(),

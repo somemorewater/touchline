@@ -331,12 +331,21 @@ async function officialCompetitionIds(auth: AuthContext): Promise<string[]> {
 
 export async function listManagedAnnouncements(auth: AuthContext, query: ManageQuery) {
   const conditions: SQL[] = [];
-  if (!isSuperAdmin(auth)) {
+  const globalAdmin = isSuperAdmin(auth);
+  if (!globalAdmin) {
     const scopes = competitionScopesFor(auth, PERMISSIONS.announcementsManage);
     if (scopes.length === 0) {
       throw forbidden('Announcement management requires an administrative scope.');
     }
     conditions.push(inArray(announcements.competitionId, scopes));
+    if (query.scope === 'general') {
+      throw forbidden('Only a super administrator can manage global announcements.');
+    }
+  }
+  if (globalAdmin && query.scope === 'general') {
+    conditions.push(isNull(announcements.competitionId));
+  } else if (globalAdmin && query.scope === 'competition') {
+    conditions.push(isNotNull(announcements.competitionId));
   }
   if (query.competitionId) conditions.push(eq(announcements.competitionId, query.competitionId));
   if (query.seasonId) conditions.push(eq(announcements.seasonId, query.seasonId));

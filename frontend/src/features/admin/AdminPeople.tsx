@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, KeyRound, Megaphone, Plus, Search, ShieldCheck, UserCog } from 'lucide-react';
 import { useActiveCompetition } from '@/features/competitions/CompetitionContext';
@@ -719,20 +719,34 @@ function AdminAccountRow({
 function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
   const queryClient = useQueryClient();
   const action = useAdminAction();
+  const { isSuperAdmin } = useAuth();
   const [status, setStatus] = useState('');
+  const [scopeFilter, setScopeFilter] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<AnnouncementAudience>('public');
-  const [scope, setScope] = useState(competitionId ?? '');
+  const [scope, setScope] = useState(isSuperAdmin ? '' : (competitionId ?? ''));
+
+  useEffect(() => {
+    setScope(isSuperAdmin ? '' : (competitionId ?? ''));
+  }, [isSuperAdmin, competitionId]);
 
   const q = useQuery({
-    queryKey: ['admin-announcements', competitionId, status],
-    queryFn: () => announcementsApi.manage({ competitionId, status: status || undefined, limit: 50 }),
+    queryKey: ['admin-announcements', competitionId, isSuperAdmin, scopeFilter, status],
+    queryFn: () => announcementsApi.manage({
+      competitionId: isSuperAdmin ? undefined : competitionId,
+      scope: isSuperAdmin ? scopeFilter || undefined : undefined,
+      status: status || undefined,
+      limit: 50,
+    }),
   });
   const competitionsQ = useQuery({
     queryKey: ['competitions'],
     queryFn: () => competitionsApi.list(),
   });
+  const audienceOptions = scope
+    ? AUDIENCES
+    : AUDIENCES.filter((value) => value === 'public' || value === 'participants');
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin-announcements'] });
@@ -753,6 +767,15 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
             <option value="archived">Archived</option>
           </select>
         </Field>
+        {isSuperAdmin ? (
+          <Field label="Scope">
+            <select className="tl-select" value={scopeFilter} onChange={(event) => setScopeFilter(event.target.value)}>
+              <option value="">All scopes</option>
+              <option value="general">General</option>
+              <option value="competition">Competition-specific</option>
+            </select>
+          </Field>
+        ) : null}
       </div>
 
       {q.isLoading ? <p className={styles.muted}>Loading announcements…</p> : q.isError ? (
@@ -761,15 +784,19 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
         <p className={styles.muted}>No announcements match this filter.</p>
       ) : (
         <div className={styles.list}>
-          {q.data!.items.map((announcement) => (
-            <AnnouncementRow
-              key={announcement.id}
-              announcement={announcement}
-              onChanged={invalidate}
-              run={action.run}
-              pending={action.pending}
-            />
-          ))}
+          {q.data!.items.map((announcement) => {
+            const competition = (competitionsQ.data ?? []).find((entry) => entry.id === announcement.competitionId);
+            return (
+              <AnnouncementRow
+                key={announcement.id}
+                announcement={announcement}
+                scopeLabel={announcement.competitionId ? competition?.name ?? 'Competition' : 'General'}
+                onChanged={invalidate}
+                run={action.run}
+                pending={action.pending}
+              />
+            );
+          })}
         </div>
       )}
 
@@ -794,8 +821,16 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
         <h4>New announcement</h4>
         <div className={styles.formGrid}>
           <Field label="Competition">
-            <select className="tl-select" value={scope} onChange={(event) => setScope(event.target.value)}>
-              <option value="">Global (no competition)</option>
+            <select
+              className="tl-select"
+              value={scope}
+              onChange={(event) => {
+                const next = event.target.value;
+                setScope(next);
+                if (!next && audience !== 'public' && audience !== 'participants') setAudience('public');
+              }}
+            >
+              <option value="">General (no competition)</option>
               {(competitionsQ.data ?? []).map((competition) => (
                 <option key={competition.id} value={competition.id}>{competition.name}</option>
               ))}
@@ -803,7 +838,7 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
           </Field>
           <Field label="Audience">
             <select className="tl-select" value={audience} onChange={(event) => setAudience(event.target.value as AnnouncementAudience)}>
-              {AUDIENCES.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+              {audienceOptions.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
             </select>
           </Field>
         </div>
@@ -814,7 +849,7 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
           <textarea className="tl-textarea" value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} required />
         </Field>
         <p className={styles.muted}>
-          Publishing is a separate step. Non-public audiences require a competition scope.
+          Publishing is a separate step. General announcements stay unassigned to any competition and are visible platform-wide; targeted audiences require a competition scope.
         </p>
         <div className={styles.formActions}>
           <button type="submit" className="tl-btn tl-btn-primary" disabled={action.pending !== null || title.trim().length < 3 || body.trim().length === 0}>
@@ -828,28 +863,89 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
 
 function AnnouncementRow({
   announcement,
+  scopeLabel,
   onChanged,
   run,
   pending,
 }: {
   announcement: AnnouncementDto;
+  scopeLabel: string;
   onChanged: () => void;
   run: (key: string, task: () => Promise<string | void>) => Promise<void>;
   pending: string | null;
 }) {
+  const [previewing, setPreviewing] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(announcement.title);
+  const [body, setBody] = useState(announcement.body);
+  const [audience, setAudience] = useState<AnnouncementAudience>(announcement.audience);
+  useEffect(() => {
+    setTitle(announcement.title);
+    setBody(announcement.body);
+    setAudience(announcement.audience);
+  }, [announcement.title, announcement.body, announcement.audience]);
+
   const state = announcement.archivedAt ? 'archived' : announcement.publishedAt ? 'published' : 'draft';
+  const audiences = announcement.competitionId
+    ? AUDIENCES
+    : AUDIENCES.filter((value) => value === 'public' || value === 'participants');
+
   return (
     <div className={styles.entryRow}>
       <div className={styles.entryMain}>
         <strong>{announcement.title}</strong>
         <span className={styles.muted}>
-          {statusLabel(state)} · {statusLabel(announcement.audience)}
+          {scopeLabel} · {statusLabel(state)} · {statusLabel(announcement.audience)}
           {announcement.publishedAt ? ` · published ${formatDateTime(announcement.publishedAt, DISPLAY_TIME_ZONE)}` : ''}
         </span>
+        {previewing ? <p className={styles.muted}>{announcement.body}</p> : null}
       </div>
+      {editing ? (
+        <div className={styles.form}>
+          <Field label="Title">
+            <input className="tl-input" value={title} onChange={(event) => setTitle(event.target.value)} minLength={3} maxLength={200} required />
+          </Field>
+          <Field label="Body">
+            <textarea className="tl-textarea" value={body} onChange={(event) => setBody(event.target.value)} maxLength={20000} required />
+          </Field>
+          <Field label="Audience">
+            <select className="tl-select" value={audience} onChange={(event) => setAudience(event.target.value as AnnouncementAudience)}>
+              {audiences.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+            </select>
+          </Field>
+          <div className={styles.formActions}>
+            <button
+              type="button"
+              className="tl-btn tl-btn-sm tl-btn-primary"
+              disabled={pending !== null || title.trim().length < 3 || body.trim().length === 0}
+              onClick={() => void run(`update-announcement:${announcement.id}`, async () => {
+                await announcementsApi.update(announcement.id, {
+                  title: title.trim(),
+                  body: body.trim(),
+                  audience,
+                });
+                setEditing(false);
+                onChanged();
+                return 'Draft announcement updated.';
+              })}
+            >
+              Save changes
+            </button>
+            <button type="button" className="tl-btn tl-btn-sm" disabled={pending !== null} onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
       <div className={styles.rowActions}>
         <span className="tl-badge">{statusLabel(state)}</span>
+        <button type="button" className="tl-btn tl-btn-sm" onClick={() => setPreviewing((value) => !value)}>
+          {previewing ? 'Hide preview' : 'Preview'}
+        </button>
         {state === 'draft' ? (
+          <button type="button" className="tl-btn tl-btn-sm" disabled={pending !== null} onClick={() => setEditing((value) => !value)}>
+            {editing ? 'Cancel edit' : 'Edit'}
+          </button>
+        ) : null}
+        {state === 'draft' && !editing ? (
           <button
             type="button"
             className="tl-btn tl-btn-sm tl-btn-primary"

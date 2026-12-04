@@ -3,28 +3,28 @@
   --font-body: 'DM Sans Variable', 'DM Sans', system-ui, sans-serif;
 
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
-  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px;
+  --radius-sm: 10px; --radius-md: 16px; --radius-lg: 24px;
   --width-page: 1180px;
   --header-h: 64px;
   --bp-tablet: 760px;
 
   --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.9375rem; --text-lg: 1.125rem; --text-xl: 1.5rem; --text-2xl: 2rem;
 
-  --bg: #f5f7f5;
-  --surface: #e9eeea;
+  --bg: #f3f3f3;
+  --surface: #ededed;
   --surface-2: #ffffff;
-  --ink: #18231d;
-  --ink-2: #536159;
-  --ink-3: #78847d;
-  --line: rgba(30, 49, 38, 0.1);
-  --line-strong: rgba(30, 49, 38, 0.18);
+  --ink: #171717;
+  --ink-2: #555555;
+  --ink-3: #818181;
+  --line: rgba(20, 20, 20, 0.08);
+  --line-strong: rgba(20, 20, 20, 0.14);
   --pitch: #163b2b;
   --pitch-ink: #ffffff;
-  --brand: #c6dc55;
-  --brand-ink: #1b2814;
-  --brand-text: #46621e;
+  --brand: #2f6b3f;
+  --brand-ink: #ffffff;
+  --brand-text: #2f6b3f;
   --gold: #927020;
-  --focus: #718c20;
+  --focus: #2f6b3f;
 
   --live: #b94751; --live-bg: #f8e8e8;
   --ok: #397451; --ok-bg: #e5f0e8;
@@ -32,32 +32,32 @@
   --neutral-bg: #edf0ec;
 
   --shadow-pop: 0 18px 44px rgba(22, 43, 30, 0.16);
-  --glass: #f8faf8;
+  --glass: #f8f8f8;
   --glass-strong: #ffffff;
   --glass-highlight: rgba(255, 255, 255, 0.75);
-  --glass-edge: rgba(30, 49, 38, 0.12);
+  --glass-edge: rgba(20, 20, 20, 0.08);
   --glass-blur: 0px;
   --glass-page-glow: transparent;
   --glass-sheen: none;
-  --shadow-card: 0 2px 8px rgba(24, 42, 30, 0.045);
+  --shadow-card: 0 4px 16px rgba(20, 20, 20, 0.045);
 }
 
 :root[data-theme='dark'] {
-  --bg: #141b16;
-  --surface: #202a23;
-  --surface-2: #1b241e;
+  --bg: #000000;
+  --surface: #111111;
+  --surface-2: #090909;
   --ink: #f0f3ee;
   --ink-2: #c2cbc2;
   --ink-3: #929d93;
-  --line: rgba(225, 235, 225, 0.1);
-  --line-strong: rgba(225, 235, 225, 0.18);
-  --pitch: #102c20;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --pitch: #000000;
   --pitch-ink: #f3f5f1;
-  --brand: #d6e85b;
-  --brand-ink: #202719;
-  --brand-text: #dce98a;
+  --brand: #2f6b3f;
+  --brand-ink: #ffffff;
+  --brand-text: #8fbd91;
   --gold: #e5cb70;
-  --focus: #e4f08b;
+  --focus: #8fbd91;
 
   --live: #ff9298; --live-bg: #48272a;
   --ok: #8fd1a5; --ok-bg: #23392b;
@@ -65,12 +65,12 @@
   --neutral-bg: #2c352e;
 
   --shadow-pop: 0 24px 70px rgba(0, 0, 0, 0.4), 0 4px 18px rgba(0, 0, 0, 0.2);
-  --glass: rgba(35, 45, 37, 0.84);
-  --glass-strong: rgba(42, 53, 44, 0.96);
+  --glass: rgba(16, 16, 16, 0.96);
+  --glass-strong: #0a0a0a;
   --glass-highlight: rgba(255, 255, 255, 0.07);
-  --glass-edge: rgba(222, 235, 222, 0.13);
-  --glass-blur: 18px;
-  --glass-page-glow: rgba(214, 232, 91, 0.05);
-  --glass-sheen: linear-gradient(118deg, rgba(255,255,255,.08) 0%, rgba(255,255,255,.025) 24%, transparent 52%);
+  --glass-edge: rgba(255, 255, 255, 0.1);
+  --glass-blur: 0px;
+  --glass-page-glow: transparent;
+  --glass-sheen: none;
   --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }

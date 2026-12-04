@@ -42,7 +42,7 @@ button:not([class*='dockLink']) { transition: box-shadow 180ms ease, transform 1
 }
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root { --glass: rgba(255, 255, 255, 0.88); --glass-strong: rgba(255, 255, 255, 0.94); }
-  :root[data-theme='dark'] { --glass: rgba(14, 35, 66, 0.94); --glass-strong: rgba(14, 35, 66, 0.98); }
+  :root[data-theme='dark'] { --glass: #101010; --glass-strong: #0a0a0a; }
 }
 .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
 .skip-link {
@@ -69,7 +69,7 @@ button:not([class*='dockLink']) { transition: box-shadow 180ms ease, transform 1
 .tl-card {
   background: var(--surface-2);
   border: 1px solid var(--glass-edge);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   padding: var(--space-4);
 }
@@ -79,7 +79,7 @@ button:not([class*='dockLink']) { transition: box-shadow 180ms ease, transform 1
 .tl-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 42px; padding: 0 var(--space-4);
-  border: 1px solid var(--glass-edge); border-radius: var(--radius-md);
+  border: 1px solid var(--glass-edge); border-radius: 999px;
   background: var(--glass-strong); color: var(--ink); font-weight: 600; font-size: var(--text-sm);
   text-decoration: none; cursor: pointer;
 }
@@ -135,7 +135,7 @@ button:not([class*='dockLink']) { transition: box-shadow 180ms ease, transform 1
 .tl-list-item {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: var(--glass-strong); border: 1px solid var(--glass-edge); border-radius: var(--radius-md);
+  background: var(--glass-strong); border: 1px solid var(--glass-edge); border-radius: var(--radius-lg);
 }
 
 .tl-nav { display: flex; gap: var(--space-2); flex-wrap: wrap; }
