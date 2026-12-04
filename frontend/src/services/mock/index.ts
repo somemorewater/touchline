@@ -23,6 +23,12 @@ export const mockServices: Services = {
       const registration = store.registrations.find((r) => r.teamId === teamId);
       return team && registration ? { team, registration } : null;
     },
+    roster: async (teamRegistrationId) => {
+      const registration = store.registrations.find((entry) => entry.id === teamRegistrationId);
+      return registration
+        ? store.players.filter((player) => player.teamId === registration.teamId && player.squadStatus === 'approved')
+        : [];
+    },
     statistics: async ({ competitionId, seasonId }) =>
       store.teamStatistics.filter((s) => s.competitionId === competitionId && s.seasonId === seasonId),
   },

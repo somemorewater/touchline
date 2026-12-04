@@ -8,12 +8,12 @@ import { Section } from '@/components/ui/Section';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useCompetition, useLeagues } from '@/features/competitions/hooks';
 import { useMatches } from '@/features/matches/hooks';
-import { usePlayers } from '@/features/players/hooks';
 import { useStandingsFor } from '@/features/standings/hooks';
 import { byKickoff, isFinished, isUpcoming } from '@/lib/match';
 import { signed } from '@/lib/format';
+import { positionLabel } from '@/lib/positions';
 import { DISPLAY_TIME_ZONE } from '@/types';
-import { useTeam, useTeamMap, useTeamStatistics } from './hooks';
+import { useTeam, useTeamMap, useTeamRoster, useTeamStatistics } from './hooks';
 import styles from './Teams.module.css';
 
 const REG_LABEL = {
@@ -31,7 +31,7 @@ export function TeamProfile({ teamId }: { teamId: string }) {
   const { teams } = useTeamMap(competition?.id, seasonId);
   const matchesQ = useMatches({ competitionId: competition?.id, seasonId, teamId });
   const standings = useStandingsFor(competition, seasonId);
-  const players = usePlayers({ teamId });
+  const players = useTeamRoster(entry?.registration.id ?? '');
   const teamStatsQ = useTeamStatistics(competition?.id, seasonId);
 
   const row = standings.tables.flatMap((t) => t.rows).find((r) => r.teamId === teamId);
@@ -88,9 +88,21 @@ export function TeamProfile({ teamId }: { teamId: string }) {
         {groups.results.length ? <MatchList matches={groups.results} teams={teams} tz={tz} /> : <EmptyState title="No results yet">Confirmed results will be listed here.</EmptyState>}
       </Section>
       <Section title="Squad">
-        {(players.data ?? []).length ? (
-          <ul>{players.data!.map((p) => <li key={p.id}><Link href={`/players/${p.id}`}>{p.shirtNumber ? `${p.shirtNumber}. ` : ''}{p.fullName}</Link></li>)}</ul>
-        ) : <EmptyState title="Squad not registered yet">Approved players appear here once the captain’s registrations are approved.</EmptyState>}
+        {players.isLoading ? <Skeleton lines={3} height={60} /> : players.isError ? (
+          <ErrorState title="Could not load the squad" onRetry={() => void players.refetch()} />
+        ) : (players.data ?? []).length ? (
+          <ul className={styles.squad}>
+            {players.data!.map((p) => (
+              <li className={styles.playerCard} key={p.id}>
+                <span className={styles.playerNumber}>{p.shirtNumber ?? '—'}</span>
+                <div className={styles.playerInfo}>
+                  <Link href={`/players/${p.id}`}>{p.fullName}</Link>
+                  <span>{positionLabel(p.position) ?? p.department ?? 'Position not listed'}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <EmptyState title="No approved players yet">The public squad will appear here when this team has approved, eligible player registrations.</EmptyState>}
       </Section>
       <Section title="Other statistics">
         {teamStatsQ.isLoading ? <Skeleton lines={1} height={80} /> : teamStats ? (

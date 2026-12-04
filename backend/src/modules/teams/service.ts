@@ -4,6 +4,7 @@ import {
   competitionGroups,
   competitions,
   playerRegistrations,
+  players,
   roles,
   seasons,
   teamRegistrations,
@@ -462,6 +463,36 @@ export async function getTeamEntry(auth: AuthContext | null, registrationId: str
   const scope = await loadTeamEntryScope(registrationId);
   if (!canViewTeamEntry(auth, scope)) throw notFound('Team entry not found.');
   return scope;
+}
+
+/** Safe roster projection for visible team entries; registration-only/private fields are omitted. */
+export async function listVisibleTeamRoster(auth: AuthContext | null, registrationId: string) {
+  const scope = await loadTeamEntryScope(registrationId);
+  if (!canViewTeamEntry(auth, scope)) throw notFound('Team entry not found.');
+
+  return db
+    .select({
+      id: players.id,
+      fullName: players.fullName,
+      department: players.department,
+      position: players.position,
+      shirtNumber: playerRegistrations.shirtNumber,
+      teamId: teams.id,
+    })
+    .from(playerRegistrations)
+    .innerJoin(players, eq(playerRegistrations.playerId, players.id))
+    .innerJoin(teamRegistrations, eq(playerRegistrations.teamRegistrationId, teamRegistrations.id))
+    .innerJoin(teams, eq(teamRegistrations.teamId, teams.id))
+    .where(
+      and(
+        eq(playerRegistrations.teamRegistrationId, registrationId),
+        eq(playerRegistrations.seasonId, scope.registration.seasonId),
+        eq(playerRegistrations.status, 'approved'),
+        eq(playerRegistrations.eligibilityApproved, true),
+        isNull(players.archivedAt),
+      ),
+    )
+    .orderBy(asc(playerRegistrations.shirtNumber), asc(players.fullName));
 }
 
 export async function updateTeamEntry(

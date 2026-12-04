@@ -15,6 +15,7 @@ import {
   getTeamEntry,
   listCaptainTeams,
   listTeamEntries,
+  listVisibleTeamRoster,
   listTeams,
   provisionCaptain,
   restoreTeam,
@@ -194,6 +195,23 @@ export async function teamRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const { id } = req.params as { id: string };
       return ok(reply, await getTeamEntry(req.auth, id));
+    },
+  );
+
+  app.get(
+    '/team-entries/:id/players',
+    {
+      preHandler: app.authenticateOptional,
+      schema: {
+        tags,
+        summary: 'List approved, eligible players on a visible team entry',
+        params: idParamsSchema.params,
+        response: { ...successResponse(), ...errorResponse },
+      },
+    },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      return ok(reply, await listVisibleTeamRoster(req.auth, id));
     },
   );
 

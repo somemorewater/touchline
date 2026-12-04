@@ -19,6 +19,7 @@ import type {
   MatchEventDto,
   MatchStatus,
   PlayerRegistrationDto,
+  PublicTeamRosterPlayerDto,
   PlayerStatisticsRowDto,
   SeasonDto,
   TeamDto,
@@ -382,6 +383,18 @@ export const apiServices: Services = {
         team: toTeam(detail),
         registration: toRegistration(entry.registration, entry.competition.id),
       };
+    },
+    async roster(teamRegistrationId) {
+      const rows = await teamsApi.roster(teamRegistrationId);
+      return rows.map((row: PublicTeamRosterPlayerDto): Player => ({
+        id: row.id,
+        fullName: row.fullName,
+        teamId: row.teamId,
+        department: row.department ?? undefined,
+        position: row.position ?? undefined,
+        shirtNumber: row.shirtNumber ?? undefined,
+        squadStatus: 'approved',
+      }));
     },
     async statistics({ competitionId, seasonId }) {
       const rows = await statisticsApi.teams({ competitionId, seasonId });

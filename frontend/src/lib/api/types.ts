@@ -103,6 +103,15 @@ export interface TeamEntryDto {
   updatedAt: string;
 }
 
+export interface PublicTeamRosterPlayerDto {
+  id: string;
+  fullName: string;
+  department: string | null;
+  position: PlayerPosition | null;
+  shirtNumber: number | null;
+  teamId: string;
+}
+
 export interface TeamListEntryDto {
   registration: TeamEntryDto;
   team: TeamDto;

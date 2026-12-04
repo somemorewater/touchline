@@ -516,6 +516,79 @@ if (!databaseUrl) {
     await sql`TRUNCATE TABLE users, competitions, teams, players, audit_logs RESTART IDENTITY CASCADE`;
   });
 
+  describe('public team rosters', () => {
+    it('shows only approved eligible players to visitors, members and scoped administrators', async () => {
+      const world = await buildWorld(1);
+      const team = world.teams[0]!;
+      const approved = team.squad[0]!;
+      await db.update(playersTable).set({ position: 'GK' }).where(eq(playersTable.id, approved.playerId));
+
+      for (const [index, status] of ['draft', 'submitted', 'under_review', 'rejected', 'withdrawn'].entries()) {
+        const [player] = await db.insert(playersTable).values({
+          fullName: `${status} private player`,
+          contactEmail: `${unique(status)}@example.test`,
+          dateOfBirth: '2001-02-03',
+          position: 'FW',
+        }).returning({ id: playersTable.id });
+        await db.insert(playerRegistrationsTable).values({
+          playerId: player!.id,
+          teamRegistrationId: team.registrationId,
+          seasonId: world.seasonId,
+          status,
+          shirtNumber: 90 + index,
+          matriculationNumber: unique('mat'),
+        });
+      }
+
+      const [ineligible] = await db.insert(playersTable).values({
+        fullName: 'Ineligible player',
+        contactEmail: `${unique('ineligible')}@example.test`,
+        dateOfBirth: '2001-02-03',
+      }).returning({ id: playersTable.id });
+      await db.insert(playerRegistrationsTable).values({
+        playerId: ineligible!.id,
+        teamRegistrationId: team.registrationId,
+        seasonId: world.seasonId,
+        status: 'approved',
+        eligibilityApproved: false,
+        shirtNumber: 94,
+        matriculationNumber: unique('mat'),
+      });
+
+      const memberEmail = `${unique('member')}@example.test`;
+      await register(memberEmail);
+      const memberToken = await login(memberEmail);
+      const adminEmail = `${unique('competition-admin')}@example.test`;
+      const adminId = await register(adminEmail);
+      await grantRole(adminId, 'competition_admin', world.competitionId);
+      const competitionAdminToken = await login(adminEmail);
+
+      const url = `/api/v1/team-entries/${team.registrationId}/players`;
+      for (const token of [undefined, memberToken, competitionAdminToken, world.adminToken]) {
+        const response = await http('GET', url, token ? { token } : {});
+        expect(response.statusCode).toBe(200);
+        const roster = response.json().data as Array<Record<string, unknown>>;
+        expect(roster).toHaveLength(1);
+        expect(roster[0]).toMatchObject({
+          id: approved.playerId,
+          fullName: expect.stringContaining('Player 1'),
+          shirtNumber: approved.shirtNumber,
+          position: 'GK',
+          teamId: team.teamId,
+        });
+        expect(Object.keys(roster[0]!).sort()).toEqual(['department', 'fullName', 'id', 'position', 'shirtNumber', 'teamId']);
+        expect(JSON.stringify(roster)).not.toContain('contactEmail');
+        expect(JSON.stringify(roster)).not.toContain('dateOfBirth');
+        expect(JSON.stringify(roster)).not.toContain('matriculationNumber');
+      }
+
+      const emptyTeam = await setupTeam(world.adminToken, world.seasonId, unique('Empty squad'), { squadSize: 0 });
+      const empty = await http('GET', `/api/v1/team-entries/${emptyTeam.registrationId}/players`);
+      expect(empty.statusCode).toBe(200);
+      expect(empty.json().data).toEqual([]);
+    });
+  });
+
   describe('lineup management', () => {
     it('enforces captain ownership, administrative scope and the full lineup lifecycle', async () => {
       const world = await buildWorld(2);

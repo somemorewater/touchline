@@ -13,3 +13,9 @@
 .facts dd { margin: 2px 0 0; font: 700 var(--text-xl) var(--font-display); }
 .back { font-size: var(--text-sm); font-weight: 600; color: var(--brand-text); display: inline-block; margin-bottom: var(--space-3); }
 .unknown { font: 500 var(--text-sm) var(--font-body) !important; color: var(--ink-3); }
+.squad { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--space-3); }
+.playerCard { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--glass-edge); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-card); }
+.playerNumber { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; background: color-mix(in srgb, var(--brand) 16%, var(--surface-2)); color: var(--brand-text); font: 700 var(--text-md) var(--font-display); }
+.playerInfo { display: grid; gap: 3px; min-width: 0; }
+.playerInfo a { font-weight: 700; overflow-wrap: anywhere; }
+.playerInfo span { color: var(--ink-3); font-size: var(--text-xs); }

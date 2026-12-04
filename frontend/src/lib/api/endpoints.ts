@@ -43,6 +43,7 @@ import type {
   TeamEntryDto,
   TeamListEntryDto,
   TeamStatisticsRowDto,
+  PublicTeamRosterPlayerDto,
   UserAssociationsDto,
   UserDto,
   UserRoleDto,
@@ -182,6 +183,9 @@ export const teamsApi = {
   },
   entry(id: string) {
     return request<TeamEntryDto & { team?: TeamDto; season?: SeasonDto }>(`/team-entries/${id}`, {});
+  },
+  roster(teamRegistrationId: string) {
+    return request<PublicTeamRosterPlayerDto[]>(`/team-entries/${teamRegistrationId}/players`, {});
   },
   createEntry(seasonId: string, input: { teamId: string; groupId?: string | null }) {
     return request<{ registration: TeamEntryDto; team: TeamDto }>(`/seasons/${seasonId}/team-entries`, {

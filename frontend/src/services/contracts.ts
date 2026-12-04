@@ -37,6 +37,7 @@ export interface CompetitionService {
 export interface TeamService {
   listEntries(q: { competitionId: Id; seasonId: Id }): Promise<TeamEntry[]>;
   get(teamId: Id): Promise<TeamEntry | null>;
+  roster(teamRegistrationId: Id): Promise<Player[]>;
   statistics(q: { competitionId: Id; seasonId: Id }): Promise<TeamStatistics[]>;
 }
 

@@ -15,6 +15,12 @@ export const useTeam = (teamId: string) =>
     queryFn: () => services.teams.get(teamId),
     enabled: Boolean(teamId),
   });
+export const useTeamRoster = (teamRegistrationId: string) =>
+  useQuery({
+    queryKey: ['team-roster', teamRegistrationId],
+    queryFn: () => services.teams.roster(teamRegistrationId),
+    enabled: Boolean(teamRegistrationId),
+  });
 export const useTeamStatistics = (competitionId?: string, seasonId?: string) =>
   useQuery({
     queryKey: ['team-statistics', competitionId, seasonId],
