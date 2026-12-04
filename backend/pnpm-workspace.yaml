@@ -2,6 +2,9 @@
 # non-interactively, so only the packages that actually need their
 # install/postinstall scripts are approved here. Any unlisted dependency with
 # build scripts remains blocked and fails with ERR_PNPM_IGNORED_BUILDS.
+packages:
+  - '.'
+
 strictDepBuilds: true
 allowBuilds:
   # Native Argon2id binding used for password hashing at runtime.
