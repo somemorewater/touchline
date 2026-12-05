@@ -703,5 +703,314 @@ if (!databaseUrl) {
         ),
       ).toEqual(['Jane Smith']);
     });
+
+    it('approves a pending player change by updating the existing registration', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submit = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Original Name', position: 'MF' },
+          shirtNumber: 11,
+        },
+      });
+      expect(submit.statusCode).toBe(201);
+      const registration = submit.json().data as {
+        id: string;
+        player: { id: string };
+      };
+
+      const approve = await http(
+        'POST',
+        `/api/v1/player-registrations/${registration.id}/approve`,
+        { token: superToken, payload: {} },
+      );
+      expect(approve.statusCode).toBe(200);
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${registration.id}`, {
+        token: setup.captainToken,
+        payload: { player: { fullName: 'Updated Name' }, shirtNumber: 12 },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as {
+        pendingEdit: { id: string };
+      }).pendingEdit;
+
+      const review = await http(
+        'POST',
+        `/api/v1/player-registrations/${registration.id}/edits/${pendingEdit.id}/review`,
+        { token: superToken, payload: { decision: 'approve', reviewNote: 'Looks good.' } },
+      );
+      expect(review.statusCode).toBe(200);
+      const detail = (review.json().data as {
+        registration: {
+          id: string;
+          player: { id: string; fullName: string };
+          shirtNumber: number;
+          latestEdit: { status: string };
+        };
+        edit: { status: string };
+      }).registration;
+      expect(detail.id).toBe(registration.id);
+      expect(detail.player.id).toBe(registration.player.id);
+      expect(detail.player.fullName).toBe('Updated Name');
+      expect(detail.shirtNumber).toBe(12);
+      expect(detail.latestEdit?.status).toBe('approved');
+
+      const [count] = await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM player_registrations WHERE player_id = ${registration.player.id}
+      `;
+      expect(count?.count).toBe(1);
+    });
+
+    it('handles concurrent approval of the same pending change safely', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submit = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Concurrent Player' },
+          shirtNumber: 21,
+        },
+      });
+      expect(submit.statusCode).toBe(201);
+      const registration = submit.json().data as { id: string; player: { id: string } };
+      await http('POST', `/api/v1/player-registrations/${registration.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${registration.id}`, {
+        token: setup.captainToken,
+        payload: { player: { fullName: 'Concurrent Player Updated' }, shirtNumber: 22 },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const [first, second] = await Promise.all([
+        http('POST', `/api/v1/player-registrations/${registration.id}/edits/${pendingEdit.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+        http('POST', `/api/v1/player-registrations/${registration.id}/edits/${pendingEdit.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+      ]);
+      expect([first.statusCode, second.statusCode].sort()).toEqual([200, 409]);
+      const processed = first.statusCode === 409 ? first : second;
+      expect((processed.json().error as { message: string }).message).toContain('already been processed');
+
+      const [edit] = await sql<{ status: string }[]>`
+        SELECT status FROM player_registration_edits WHERE id = ${pendingEdit.id}
+      `;
+      expect(edit?.status).toBe('approved');
+      const [count] = await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM player_registrations WHERE player_id = ${registration.player.id}
+      `;
+      expect(count?.count).toBe(1);
+    });
+
+    it('reports a meaningful conflict when an approved change reuses a shirt number', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submitA = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Shirt Holder' },
+          shirtNumber: 30,
+        },
+      });
+      expect(submitA.statusCode).toBe(201);
+      const playerA = submitA.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerA.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const submitB = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Shirt Chaser' },
+          shirtNumber: 31,
+        },
+      });
+      expect(submitB.statusCode).toBe(201);
+      const playerB = submitB.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerB.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${playerB.id}`, {
+        token: setup.captainToken,
+        payload: { shirtNumber: 30 },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const review = await http(
+        'POST',
+        `/api/v1/player-registrations/${playerB.id}/edits/${pendingEdit.id}/review`,
+        { token: superToken, payload: { decision: 'approve' } },
+      );
+      expect(review.statusCode).toBe(409);
+      expect((review.json().error as { message: string }).message).toContain('shirt number');
+    });
+
+    it('reports a meaningful conflict when an approved change reuses a matriculation number', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submitA = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Matriculation Holder' },
+          matriculationNumber: 'MAT-TAKEN',
+        },
+      });
+      expect(submitA.statusCode).toBe(201);
+      const playerA = submitA.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerA.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const submitB = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Matriculation Chaser' },
+          matriculationNumber: 'MAT-FREE',
+        },
+      });
+      expect(submitB.statusCode).toBe(201);
+      const playerB = submitB.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerB.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${playerB.id}`, {
+        token: setup.captainToken,
+        payload: { matriculationNumber: 'MAT-TAKEN' },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const review = await http(
+        'POST',
+        `/api/v1/player-registrations/${playerB.id}/edits/${pendingEdit.id}/review`,
+        { token: superToken, payload: { decision: 'approve' } },
+      );
+      expect(review.statusCode).toBe(409);
+      expect((review.json().error as { message: string }).message).toContain('matriculation');
+    });
+
+    it('does not leak a generic conflict when two changes race for one shirt number', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submitA = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Race One' },
+          shirtNumber: 40,
+        },
+      });
+      expect(submitA.statusCode).toBe(201);
+      const playerA = submitA.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerA.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const submitB = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Race Two' },
+          shirtNumber: 41,
+        },
+      });
+      expect(submitB.statusCode).toBe(201);
+      const playerB = submitB.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerB.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const proposeA = await http('PATCH', `/api/v1/player-registrations/${playerA.id}`, {
+        token: setup.captainToken,
+        payload: { shirtNumber: 42 },
+      });
+      expect(proposeA.statusCode).toBe(200);
+      const editA = (proposeA.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const proposeB = await http('PATCH', `/api/v1/player-registrations/${playerB.id}`, {
+        token: setup.captainToken,
+        payload: { shirtNumber: 42 },
+      });
+      expect(proposeB.statusCode).toBe(200);
+      const editB = (proposeB.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const [first, second] = await Promise.all([
+        http('POST', `/api/v1/player-registrations/${playerA.id}/edits/${editA.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+        http('POST', `/api/v1/player-registrations/${playerB.id}/edits/${editB.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+      ]);
+      expect([first.statusCode, second.statusCode].sort()).toEqual([200, 409]);
+      const conflict = first.statusCode === 409 ? first : second;
+      expect((conflict.json().error as { message: string }).message).toContain('shirt number');
+    });
   });
 }

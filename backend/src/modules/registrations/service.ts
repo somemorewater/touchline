@@ -49,6 +49,53 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+/** Walk a Drizzle/Postgres error chain for the SQLSTATE code. */
+function databaseErrorCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    if ('code' in current) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === 'string') return code;
+    }
+    if (!('cause' in current)) return undefined;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+/** Walk a Drizzle/Postgres error chain for the violated constraint name. */
+function databaseConstraint(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    if ('constraint' in current) {
+      const constraint = (current as { constraint?: unknown }).constraint;
+      if (typeof constraint === 'string') return constraint;
+    }
+    if (!('cause' in current)) return undefined;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+function uniqueConflictMessage(constraint: string | undefined): string {
+  switch (constraint) {
+    case 'shirt_number_team_uq':
+      return 'This shirt number is already used in the team entry.';
+    case 'player_matriculation_active_season_uq':
+      return 'This matriculation number is already actively registered in the season.';
+    case 'player_season_active_uq':
+      return 'The player already has an active registration in this season.';
+    case 'player_team_reg_uq':
+      return 'This player already has a registration for the team entry.';
+    case 'player_registration_pending_edit_uq':
+      return 'A registration edit is already awaiting review.';
+    default:
+      return 'This action conflicts with the current state of the record. Refresh and try again.';
+  }
+}
+
 interface RegistrationScope {
   registration: typeof playerRegistrations.$inferSelect;
   player: typeof players.$inferSelect;
@@ -836,22 +883,54 @@ export async function reviewPlayerRegistrationEdit(auth: AuthContext, registrati
   }
   return db.transaction(async tx => {
     const [edit] = await tx.select().from(playerRegistrationEdits).where(and(eq(playerRegistrationEdits.id, editId), eq(playerRegistrationEdits.registrationId, registrationId))).for('update');
-    if (!edit || edit.status !== 'pending') throw notFound('Pending registration edit not found.');
-    const [current] = await tx.select().from(playerRegistrations).where(eq(playerRegistrations.id, registrationId)).for('update');
-    if (!current || current.status !== 'approved') throw conflict('The registration must remain approved while edits are reviewed.');
-    if (input.decision === 'approve') {
-      const proposed = edit.proposed as { player?: Record<string, unknown>; matriculationNumber?: string | null; shirtNumber?: number | null };
-      const playerPatch = (proposed.player ?? {}) as Partial<typeof players.$inferInsert>;
-      const regPatch = { ...(proposed.matriculationNumber !== undefined ? { matriculationNumber: proposed.matriculationNumber } : {}), ...(proposed.shirtNumber !== undefined ? { shirtNumber: proposed.shirtNumber } : {}) };
-      if (regPatch.matriculationNumber !== undefined) await assertMatriculationAvailable(tx, current.seasonId, regPatch.matriculationNumber, current.id);
-      if (regPatch.shirtNumber !== undefined) await assertShirtNumberAvailable(tx, current.teamRegistrationId, regPatch.shirtNumber, current.id);
-      const [updatedPlayer] = Object.keys(playerPatch).length ? await tx.update(players).set({ ...playerPatch, updatedAt: new Date() }).where(eq(players.id, current.playerId)).returning() : [null];
-      const [updatedReg] = Object.keys(regPatch).length ? await tx.update(playerRegistrations).set({ ...regPatch, updatedAt: new Date() }).where(eq(playerRegistrations.id, registrationId)).returning() : [current];
-      const [updatedEdit] = await tx.update(playerRegistrationEdits).set({ status: 'approved', reviewedBy: auth.userId, reviewedAt: new Date(), reviewNote: input.reviewNote ?? null, updatedAt: new Date() }).where(eq(playerRegistrationEdits.id, editId)).returning();
-      await writeAudit(tx, auth.userId, 'player_registration.edit_approved', registrationId, { registration: current, player: scope.player, edit }, { registration: updatedReg, player: updatedPlayer ?? scope.player, edit: updatedEdit }, input.reviewNote);
-    } else {
-      const [updatedEdit] = await tx.update(playerRegistrationEdits).set({ status: 'rejected', reviewedBy: auth.userId, reviewedAt: new Date(), reviewNote: input.reviewNote ?? 'Proposed changes rejected.', updatedAt: new Date() }).where(eq(playerRegistrationEdits.id, editId)).returning();
-      await writeAudit(tx, auth.userId, 'player_registration.edit_rejected', registrationId, edit, updatedEdit, input.reviewNote);
+    if (!edit) throw notFound('Pending registration edit not found.');
+    if (edit.status !== 'pending') throw conflict('This change has already been processed.');
+
+    const [current] = await tx.select().from(playerRegistrations).where(eq(playerRegistrations.id, registrationId));
+    if (!current) throw notFound('Player registration not found.');
+
+    // Serialize with registration submissions and other approvals for the same
+    // team entry so the shirt/matriculation pre-checks cannot race past each
+    // other and surface as a generic unique-constraint failure.
+    const [entryLock] = await tx
+      .select({ id: teamRegistrations.id })
+      .from(teamRegistrations)
+      .where(eq(teamRegistrations.id, current.teamRegistrationId))
+      .for('update');
+    if (!entryLock) throw notFound('Team entry not found.');
+
+    const [lockedCurrent] = await tx
+      .select()
+      .from(playerRegistrations)
+      .where(eq(playerRegistrations.id, registrationId))
+      .for('update');
+    if (!lockedCurrent || lockedCurrent.status !== 'approved') {
+      throw conflict('The registration must remain approved while edits are reviewed.');
+    }
+
+    try {
+      if (input.decision === 'approve') {
+        const proposed = edit.proposed as { player?: Record<string, unknown>; matriculationNumber?: string | null; shirtNumber?: number | null };
+        const playerPatch = (proposed.player ?? {}) as Partial<typeof players.$inferInsert>;
+        const regPatch = { ...(proposed.matriculationNumber !== undefined ? { matriculationNumber: proposed.matriculationNumber } : {}), ...(proposed.shirtNumber !== undefined ? { shirtNumber: proposed.shirtNumber } : {}) };
+        if (regPatch.matriculationNumber !== undefined) await assertMatriculationAvailable(tx, lockedCurrent.seasonId, regPatch.matriculationNumber, lockedCurrent.id);
+        if (regPatch.shirtNumber !== undefined) await assertShirtNumberAvailable(tx, lockedCurrent.teamRegistrationId, regPatch.shirtNumber, lockedCurrent.id);
+        const [updatedPlayer] = Object.keys(playerPatch).length ? await tx.update(players).set({ ...playerPatch, updatedAt: new Date() }).where(eq(players.id, lockedCurrent.playerId)).returning() : [null];
+        const [updatedReg] = Object.keys(regPatch).length ? await tx.update(playerRegistrations).set({ ...regPatch, updatedAt: new Date() }).where(eq(playerRegistrations.id, registrationId)).returning() : [lockedCurrent];
+        const [updatedEdit] = await tx.update(playerRegistrationEdits).set({ status: 'approved', reviewedBy: auth.userId, reviewedAt: new Date(), reviewNote: input.reviewNote ?? null, updatedAt: new Date() }).where(eq(playerRegistrationEdits.id, editId)).returning();
+        await writeAudit(tx, auth.userId, 'player_registration.edit_approved', registrationId, { registration: lockedCurrent, player: scope.player, edit }, { registration: updatedReg, player: updatedPlayer ?? scope.player, edit: updatedEdit }, input.reviewNote);
+      } else {
+        const [updatedEdit] = await tx.update(playerRegistrationEdits).set({ status: 'rejected', reviewedBy: auth.userId, reviewedAt: new Date(), reviewNote: input.reviewNote ?? 'Proposed changes rejected.', updatedAt: new Date() }).where(eq(playerRegistrationEdits.id, editId)).returning();
+        await writeAudit(tx, auth.userId, 'player_registration.edit_rejected', registrationId, edit, updatedEdit, input.reviewNote);
+      }
+    } catch (error) {
+      // A concurrent change can still slip past the pre-checks (for example a
+      // season-wide matriculation number claimed by another team). Translate
+      // the raw unique violation into a meaningful conflict.
+      if (databaseErrorCode(error) === '23505') {
+        throw conflict(uniqueConflictMessage(databaseConstraint(error)));
+      }
+      throw error;
     }
     return { registration: await registrationDetail(tx, registrationId), edit: (await tx.select().from(playerRegistrationEdits).where(eq(playerRegistrationEdits.id, editId)))[0] };
   });
