@@ -17,10 +17,11 @@ const GENERIC_DESCRIPTION = "We couldn't complete your request. Please try again
 /**
  * Turn any thrown value into a safe, user-facing error description.
  *
- * Backend messages are only ever surfaced through `detail` (never the title or
- * summary), and only as the already-sanitized `ApiError.message` plus
- * validation field messages. Stack traces, SQL, tokens and other internal
- * values are never read or returned.
+ * Backend messages are only ever surfaced as the already-sanitized
+ * `ApiError.message` plus validation field messages. Conflict (409) messages
+ * are used as the summary because the API deliberately returns actionable,
+ * safe text for them; other statuses keep a generic summary. Stack traces, SQL,
+ * tokens and other internal values are never read or returned.
  */
 export function normalizeError(error: unknown): NormalizedError {
   if (error instanceof ApiError) return fromApiError(error);
@@ -89,11 +90,19 @@ function fromApiError(error: ApiError): NormalizedError {
   }
 
   if (error.status === 409) {
+    // The backend already translates conflicts into safe, actionable messages
+    // (for example a duplicate shirt number). Show that message as the summary
+    // instead of replacing it with a generic sentence, while still keeping any
+    // validation details tucked away.
+    const message = error.message.trim();
+    const detailEntries = error.details
+      .map((entry) => entry.message.trim())
+      .filter(Boolean);
     return {
       title: 'Conflict',
-      description: 'This action conflicts with the current state of the record. Refresh and try again.',
+      description: message || 'This action conflicts with the current state of the record. Refresh and try again.',
       severity: 'warning',
-      detail,
+      detail: detailEntries.length > 0 ? [...new Set(detailEntries)].join(' · ') : undefined,
       requestId: error.requestId,
       retryable: false,
     };

@@ -1012,5 +1012,253 @@ if (!databaseUrl) {
       const conflict = first.statusCode === 409 ? first : second;
       expect((conflict.json().error as { message: string }).message).toContain('shirt number');
     });
+
+    it('normalizes a blank proposed matriculation number to null instead of storing an empty string', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submit = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Blank Matriculation' },
+          matriculationNumber: 'MAT-SEED',
+          shirtNumber: 63,
+        },
+      });
+      expect(submit.statusCode).toBe(201);
+      const registration = submit.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${registration.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${registration.id}`, {
+        token: setup.captainToken,
+        payload: { matriculationNumber: '   ' },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as {
+        pendingEdit: { id: string; proposed: { matriculationNumber: string | null } };
+      }).pendingEdit;
+      expect(pendingEdit.proposed.matriculationNumber).toBeNull();
+
+      const review = await http(
+        'POST',
+        `/api/v1/player-registrations/${registration.id}/edits/${pendingEdit.id}/review`,
+        { token: superToken, payload: { decision: 'approve' } },
+      );
+      expect(review.statusCode).toBe(200);
+      const detail = (review.json().data as {
+        registration: { matriculationNumber: string | null };
+      }).registration;
+      expect(detail.matriculationNumber).toBeNull();
+    });
+
+    it('handles an edit approval racing a new submission on the same team', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const submitA = await http('POST', '/api/v1/player-registrations', {
+        token: setup.captainToken,
+        payload: {
+          teamRegistrationId: setup.teamRegistrationId,
+          player: { fullName: 'Approval Race Holder' },
+          shirtNumber: 64,
+        },
+      });
+      expect(submitA.statusCode).toBe(201);
+      const playerA = submitA.json().data as { id: string };
+      await http('POST', `/api/v1/player-registrations/${playerA.id}/approve`, {
+        token: superToken,
+        payload: {},
+      });
+
+      const propose = await http('PATCH', `/api/v1/player-registrations/${playerA.id}`, {
+        token: setup.captainToken,
+        payload: { shirtNumber: 65 },
+      });
+      expect(propose.statusCode).toBe(200);
+      const pendingEdit = (propose.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const [review, submission] = await Promise.all([
+        http('POST', `/api/v1/player-registrations/${playerA.id}/edits/${pendingEdit.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+        http('POST', '/api/v1/player-registrations', {
+          token: setup.captainToken,
+          payload: {
+            teamRegistrationId: setup.teamRegistrationId,
+            player: { fullName: 'Approval Race Chaser' },
+            shirtNumber: 65,
+          },
+        }),
+      ]);
+
+      const statuses = [review.statusCode, submission.statusCode].sort((a, b) => a - b);
+      expect(statuses.filter((status) => status === 200 || status === 201)).toHaveLength(1);
+      expect(statuses.at(-1)).toBe(409);
+      const conflict = review.statusCode === 409 ? review : submission;
+      expect((conflict.json().error as { message: string }).message).toContain('shirt number');
+    });
+
+    it('handles two teams approving the same matriculation number concurrently', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const teamA = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team A'),
+        `${unique('captain-a')}@example.test`,
+      );
+      const teamB = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team B'),
+        `${unique('captain-b')}@example.test`,
+      );
+
+      const createApproved = async (setup: Setup, fullName: string, matriculation: string) => {
+        const submit = await http('POST', '/api/v1/player-registrations', {
+          token: setup.captainToken,
+          payload: {
+            teamRegistrationId: setup.teamRegistrationId,
+            player: { fullName },
+            matriculationNumber: matriculation,
+          },
+        });
+        expect(submit.statusCode).toBe(201);
+        const registration = submit.json().data as { id: string };
+        const approve = await http(
+          'POST',
+          `/api/v1/player-registrations/${registration.id}/approve`,
+          { token: superToken, payload: {} },
+        );
+        expect(approve.statusCode).toBe(200);
+        return registration;
+      };
+
+      const registrationA = await createApproved(teamA, 'Matriculation Race A', 'MAT-RACE-A');
+      const registrationB = await createApproved(teamB, 'Matriculation Race B', 'MAT-RACE-B');
+
+      const proposeA = await http('PATCH', `/api/v1/player-registrations/${registrationA.id}`, {
+        token: teamA.captainToken,
+        payload: { matriculationNumber: 'MAT-RACE-SHARED' },
+      });
+      expect(proposeA.statusCode).toBe(200);
+      const editA = (proposeA.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const proposeB = await http('PATCH', `/api/v1/player-registrations/${registrationB.id}`, {
+        token: teamB.captainToken,
+        payload: { matriculationNumber: 'MAT-RACE-SHARED' },
+      });
+      expect(proposeB.statusCode).toBe(200);
+      const editB = (proposeB.json().data as { pendingEdit: { id: string } }).pendingEdit;
+
+      const [first, second] = await Promise.all([
+        http('POST', `/api/v1/player-registrations/${registrationA.id}/edits/${editA.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+        http('POST', `/api/v1/player-registrations/${registrationB.id}/edits/${editB.id}/review`, {
+          token: superToken,
+          payload: { decision: 'approve' },
+        }),
+      ]);
+
+      expect([first.statusCode, second.statusCode].sort()).toEqual([200, 409]);
+      const conflict = first.statusCode === 409 ? first : second;
+      expect((conflict.json().error as { message: string }).message).toContain('matriculation');
+    });
+
+    it('returns a safe conflict for an unexpected unique constraint that bypasses pre-checks', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      const marker = `${unique('raw-unique')}@example.test`;
+      const createApproved = async (fullName: string) => {
+        const submit = await http('POST', '/api/v1/player-registrations', {
+          token: setup.captainToken,
+          payload: {
+            teamRegistrationId: setup.teamRegistrationId,
+            player: { fullName, contactEmail: marker },
+          },
+        });
+        expect(submit.statusCode).toBe(201);
+        const registration = submit.json().data as { id: string };
+        const approve = await http(
+          'POST',
+          `/api/v1/player-registrations/${registration.id}/approve`,
+          { token: superToken, payload: {} },
+        );
+        expect(approve.statusCode).toBe(200);
+        return registration;
+      };
+
+      const playerA = await createApproved('Raw Constraint Target');
+      const playerB = await createApproved('Raw Constraint Source');
+
+      try {
+        // A constraint the application does not know about, scoped to these two
+        // rows so it cannot affect anything else in the test database.
+        const quotedMarker = marker.replaceAll("'", "''");
+        await sql.unsafe(
+          `CREATE UNIQUE INDEX raw_unique_probe_uq
+           ON players (lower(full_name))
+           WHERE contact_email = '${quotedMarker}'`,
+        );
+
+        const propose = await http('PATCH', `/api/v1/player-registrations/${playerB.id}`, {
+          token: setup.captainToken,
+          payload: { player: { fullName: 'Raw Constraint Target' } },
+        });
+        expect(propose.statusCode).toBe(200);
+        const pendingEdit = (propose.json().data as { pendingEdit: { id: string } }).pendingEdit;
+        expect(playerA.id).not.toBe(playerB.id);
+
+        const review = await http(
+          'POST',
+          `/api/v1/player-registrations/${playerB.id}/edits/${pendingEdit.id}/review`,
+          { token: superToken, payload: { decision: 'approve' } },
+        );
+        expect(review.statusCode).toBe(409);
+        const message = (review.json().error as { message: string }).message;
+        expect(message).toBe(
+          'This action conflicts with the current state of the record. Refresh and try again.',
+        );
+        expect(message).not.toContain('raw_unique_probe_uq');
+        expect(message).not.toContain('duplicate key');
+
+        const [edit] = await sql<{ status: string }[]>`
+          SELECT status FROM player_registration_edits WHERE id = ${pendingEdit.id}
+        `;
+        expect(edit?.status).toBe('pending');
+      } finally {
+        await sql`DROP INDEX IF EXISTS raw_unique_probe_uq`;
+      }
+    });
   });
 }

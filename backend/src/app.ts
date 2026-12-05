@@ -34,6 +34,10 @@ import { authRoutes } from './modules/auth/routes.js';
 import { matchWebSocketRoutes } from './modules/matches/websocket.js';
 import { securityPlugin } from './security/plugin.js';
 import { AppError, sendError, type ErrorDetail } from './shared/errors.js';
+import {
+  databaseErrorInfo,
+  uniqueConflictTranslation,
+} from './shared/database-errors.js';
 
 interface ValidationIssue {
   instancePath?: string;
@@ -188,19 +192,37 @@ export async function buildApp() {
       );
     }
 
-    const databaseCode = errorCode(error);
+    const database = databaseErrorInfo(error);
+    const databaseCode = database.code;
     if (databaseCode === '23505') {
-      request.log.warn({ requestId: request.id }, 'unique constraint conflict');
+      const translation = uniqueConflictTranslation(database.constraint);
+      const diagnostics = {
+        requestId: request.id,
+        code: databaseCode,
+        constraint: database.constraint,
+        table: database.table,
+      };
+      // Unknown constraints are almost always a missing mapping or a schema
+      // change that the translation layer has not caught up with. Log enough
+      // to diagnose it without ever sending database details to the client.
+      if (translation.recognized) {
+        request.log.warn(diagnostics, 'unique constraint conflict');
+      } else {
+        request.log.error(diagnostics, 'unrecognized unique constraint conflict');
+      }
       return sendError(
         reply,
         request.id,
         409,
         'RESOURCE_CONFLICT',
-        'A resource with these values already exists.',
+        translation.message,
       );
     }
     if (databaseCode === '23503') {
-      request.log.warn({ requestId: request.id }, 'foreign key conflict');
+      request.log.warn(
+        { requestId: request.id, constraint: database.constraint, table: database.table },
+        'foreign key conflict',
+      );
       return sendError(
         reply,
         request.id,
@@ -210,7 +232,10 @@ export async function buildApp() {
       );
     }
     if (databaseCode === '23514' || databaseCode === '23502' || databaseCode === '22003') {
-      request.log.warn({ requestId: request.id }, 'database integrity rule rejected input');
+      request.log.warn(
+        { requestId: request.id, constraint: database.constraint, table: database.table },
+        'database integrity rule rejected input',
+      );
       return sendError(
         reply,
         request.id,
@@ -220,7 +245,10 @@ export async function buildApp() {
       );
     }
     if (databaseCode === '22P02') {
-      request.log.warn({ requestId: request.id }, 'invalid database input');
+      request.log.warn(
+        { requestId: request.id, constraint: database.constraint, table: database.table },
+        'invalid database input',
+      );
       return sendError(reply, request.id, 400, 'INVALID_INPUT', 'Invalid input value.');
     }
 
