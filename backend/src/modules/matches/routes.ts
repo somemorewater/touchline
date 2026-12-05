@@ -40,6 +40,7 @@ import {
   matchReinstateSchema,
   matchReportSchema,
   matchRescheduleSchema,
+  matchResetSchema,
   matchResultCorrectSchema,
   matchVenueUpdateSchema,
 } from './schemas.js';
@@ -54,6 +55,7 @@ import {
   reinstateMatch,
   replaceMatchPersonnel,
   rescheduleMatch,
+  resetMatch,
   submitMatchReport,
   transitionMatch,
   updateMatchClock,
@@ -575,6 +577,27 @@ export async function matchRoutes(app: FastifyInstance) {
       return ok(
         reply,
         await reinstateMatch(requireAuth(req), id),
+      );
+    },
+  );
+
+  app.post(
+    '/matches/:id/reset',
+    {
+      preHandler: app.authenticate,
+      schema: {
+        ...secure,
+        summary: 'Reset a match to its initial scheduled state (administrative)',
+        params: idParamsSchema.params,
+        body: jsonSchema(matchResetSchema),
+        response: { ...successResponse(), ...errorResponse },
+      },
+    },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      return ok(
+        reply,
+        await resetMatch(requireAuth(req), id, matchResetSchema.parse(req.body ?? {})),
       );
     },
   );

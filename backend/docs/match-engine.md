@@ -37,6 +37,7 @@ Modules:
 | Postpone | `POST /matches/:id/postpone` | `scheduled` | `postponed`, fixture `postponed` |
 | Cancel | `POST /matches/:id/cancel` | `scheduled`, `postponed` | `cancelled`, fixture `cancelled` |
 | Abandon | `POST /matches/:id/abandon` | in-play statuses | `abandoned`, fixture `abandoned` |
+| Reset | `POST /matches/:id/reset` | any status | `scheduled`, fixture `scheduled` (a `draft` fixture stays `draft`) |
 
 Every transition is validated against the current database row, not a client-supplied status. `start` also requires the fixture to be `scheduled` (published). `end` refuses a match without `started_at`. Starting an already-started match, resuming `full_time`, or any other unlisted transition returns `409`.
 
@@ -54,6 +55,21 @@ Each transition writes:
 - `minute` is `0..150`, `addedMinutes` is `null` or `0..30`, matching the Phase 3 bounds.
 - A confirmed result blocks further clock changes.
 - Transitions advance the clock forward (`start` = 0, `half_time` ≥ 45, `second_half` ≥ 46, `end` ≥ 90). It is a floor, not a rewrite of a higher reported minute.
+
+## Reset
+
+`POST /matches/:id/reset` is an administrative (`matches.manage`) lifecycle operation that returns a match to its initial scheduled state so it can be started again. It is not a status write; it runs in the same fixture→match transaction and lock as every other transition.
+
+Reset:
+
+- voids every non-voided `match_events` row (`voided_at`, `voided_by`, `void_reason`), so the derived score becomes `0–0` and the events remain in history;
+- retracts every non-retracted `commentary_entries` row and deletes the `match_overviews` row, capturing both in the audit record;
+- clears the match result (`result_confirmed_at`, `confirmed_by`), period timestamps and clock (`started_at`, `ended_at`, `current_minute`, `added_minutes`, `clock_running_at`, `clock_accumulated_seconds`);
+- returns the fixture to `scheduled` (a never-published `draft` fixture stays `draft` so reset never publishes it);
+- invalidates the season's current standings snapshots and appends a `match.reset` audit row with the prior match, fixture, events and overview;
+- broadcasts a `match.update` frame with reason `match.reset`.
+
+Fixture identity, competition/season, home/away teams, kickoff, venue, duration, team registrations, approved players and lineups are preserved. Nothing is hard-deleted from the append-only audit history.
 
 ## Match detail and reads
 

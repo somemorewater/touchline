@@ -132,6 +132,7 @@ OpenAPI UI is `/docs`. Path parameters shown as `:id` must be UUIDs; otherwise t
 | POST | `/api/v1/matches/:id/postpone` | reporting authority | `scheduled` → `postponed` |
 | POST | `/api/v1/matches/:id/cancel` | reporting authority | Never-started match → `cancelled` |
 | POST | `/api/v1/matches/:id/abandon` | reporting authority | In-play match → `abandoned` |
+| POST | `/api/v1/matches/:id/reset` | `matches.manage` | Any match → `scheduled`; voids events, retracts commentary, clears result/clock, keeps fixture details |
 | POST | `/api/v1/matches/:id/reschedule` | reporting authority | New kickoff for a scheduled/postponed match |
 | PATCH | `/api/v1/matches/:id/venue` | `matches.manage` | Audited venue change on the underlying fixture; before kickoff only |
 | PATCH | `/api/v1/matches/:id/duration` | `matches.manage` | Audited whole-number duration (`10..120`); before kickoff only |

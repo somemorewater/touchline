@@ -110,6 +110,12 @@ export const matchResultCorrectSchema = z.object({ reason }).strict();
 
 export const matchReinstateSchema = z.object({}).strict();
 
+export const matchResetSchema = z
+  .object({
+    reason: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict();
+
 export const matchOfficialAssignSchema = z
   .object({
     userId: uuidSchema,

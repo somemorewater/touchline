@@ -17,9 +17,12 @@ scheduled → first_half → half_time → second_half → full_time
 scheduled → postponed → scheduled   (reschedule)
 scheduled | postponed → cancelled
 in-play → abandoned
+any → scheduled                     (administrative reset)
 ```
 
 Transitions are action endpoints, not a status field in a PATCH body. Each verifies the current database status, the caller's authority and the fixture state, then writes the match, the fixture status, an audit row and (after commit) a WebSocket frame. Invalid, repeated or out-of-order transitions return `409`. Two concurrent transitions produce one `200` and one `409`.
+
+`POST /matches/:id/reset` (`matches.manage`) returns any match to `scheduled`: it voids events, retracts commentary, clears the overview, result and clock, invalidates standings snapshots and writes a `match.reset` audit row, while preserving the fixture, participants, kickoff, venue, duration, registrations and lineups. A `draft` fixture stays `draft`.
 
 `live` remains an accepted in-play status for compatibility, but new transitions use the period names above.
 

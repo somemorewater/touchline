@@ -262,6 +262,7 @@ export function MatchActions({
   detail,
   actions,
   busy,
+  canManage = false,
   onAction,
   onRun,
   onRefresh,
@@ -270,6 +271,7 @@ export function MatchActions({
   detail: MatchDetailDto;
   actions: MatchLifecycleAction[];
   busy: boolean;
+  canManage?: boolean;
   onAction: (action: MatchLifecycleAction) => void;
   onRun: (action: () => Promise<void>) => Promise<void>;
   onRefresh: () => void;
@@ -281,6 +283,9 @@ export function MatchActions({
   const [reason, setReason] = useState('');
   const [reinstateConfirmOpen, setReinstateConfirmOpen] = useState(false);
   const [reinstateBusy, setReinstateBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<MatchLifecycleAction | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetReason, setResetReason] = useState('');
 
   const handleReinstate = async () => {
     setReinstateBusy(true);
@@ -292,6 +297,17 @@ export function MatchActions({
       setReinstateBusy(false);
     }
   };
+
+  const requestAction = (action: MatchLifecycleAction) => {
+    if (action === 'abandon' || action === 'cancel') {
+      setConfirmAction(action);
+      return;
+    }
+    onAction(action);
+  };
+
+  const homeName = detail.match.homeTeam?.name ?? 'Home team';
+  const awayName = detail.match.awayTeam?.name ?? 'Away team';
 
   return (
     <div className="tl-card">
@@ -309,12 +325,25 @@ export function MatchActions({
               key={action}
               type="button"
               className={`tl-btn ${action === 'start' || action === 'end' ? 'tl-btn-primary' : ''} ${action === 'abandon' || action === 'cancel' ? 'tl-btn-danger' : ''}`}
-              onClick={() => onAction(action)}
+              onClick={() => requestAction(action)}
               disabled={busy}
             >
               {ACTION_LABEL[action]}
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {canManage ? (
+        <div className={styles.inlineForm}>
+          <button
+            type="button"
+            className="tl-btn tl-btn-sm tl-btn-danger"
+            disabled={busy}
+            onClick={() => { setResetReason(''); setResetOpen(true); }}
+          >
+            Reset match
+          </button>
         </div>
       ) : null}
 
@@ -386,6 +415,69 @@ export function MatchActions({
           />
         </>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action) onAction(action);
+        }}
+        title={confirmAction === 'abandon' ? 'Abandon match' : 'Cancel match'}
+        message={
+          confirmAction === 'abandon'
+            ? `${homeName} v ${awayName} will be marked as abandoned. The match stops immediately and the fixture is marked abandoned. No final score or confirmed result is created. Existing match events and audit history are preserved.`
+            : `${homeName} v ${awayName} will be cancelled along with its fixture. The match will no longer appear in scheduled listings.`
+        }
+        confirmLabel={confirmAction === 'abandon' ? 'Abandon match' : 'Cancel match'}
+        cancelLabel={confirmAction === 'abandon' ? 'Keep playing' : 'Keep match'}
+        isDestructive
+        busy={busy}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        onConfirm={() => {
+          const reason = resetReason.trim();
+          void onRun(async () => {
+            try {
+              await matchesApi.reset(detail.match.id, reason || null);
+              onRefresh();
+            } finally {
+              setResetOpen(false);
+            }
+          });
+        }}
+        title="Reset match"
+        message={`${homeName} v ${awayName} will return to its scheduled state and can be started again.`}
+        confirmLabel="Reset match"
+        cancelLabel="Keep match"
+        isDestructive
+        busy={busy}
+      >
+        <div>
+          <p className="tl-muted">
+            <strong>Cleared:</strong> goals, own goals, cards, substitutions and other match events,
+            the recorded score and any confirmed result, the match clock and period, plus commentary
+            and the match overview. Cleared records are preserved in history, not silently deleted.
+          </p>
+          <p className="tl-muted">
+            <strong>Unchanged:</strong> the fixture, competition and season, home and away teams,
+            kick-off date, venue, duration, team registrations, approved players and lineups.
+          </p>
+          <label className="tl-field">
+            <span className="tl-label">Reason (optional)</span>
+            <input
+              className="tl-input"
+              value={resetReason}
+              onChange={(event) => setResetReason(event.target.value)}
+              maxLength={2000}
+            />
+          </label>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

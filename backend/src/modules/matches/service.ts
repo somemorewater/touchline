@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../database/client.js';
 import {
   auditLogs,
+  commentaryEntries,
   fixtures,
   matchEvents,
   matchOfficials,
+  matchOverviews,
   matches,
   seasons,
   teamRegistrations,
@@ -39,6 +41,7 @@ import type {
   matchOfficialUpdateSchema,
   matchReportSchema,
   matchRescheduleSchema,
+  matchResetSchema,
   matchResultCorrectSchema,
   matchVenueUpdateSchema,
 } from './schemas.js';
@@ -47,6 +50,7 @@ type MatchLifecycle = z.infer<typeof matchLifecycleSchema>;
 type MatchReschedule = z.infer<typeof matchRescheduleSchema>;
 type MatchClock = z.infer<typeof matchClockSchema>;
 type MatchReport = z.infer<typeof matchReportSchema>;
+type MatchReset = z.infer<typeof matchResetSchema>;
 type MatchResultCorrect = z.infer<typeof matchResultCorrectSchema>;
 type MatchVenueUpdate = z.infer<typeof matchVenueUpdateSchema>;
 type MatchDurationUpdate = z.infer<typeof matchDurationUpdateSchema>;
@@ -381,6 +385,131 @@ export async function reinstateMatch(
 
   broadcastMatchUpdate(matchId, result.match, 'match.reinstated');
   return result;
+}
+
+/**
+ * Return a match to its initial scheduled state so it can be started again.
+ *
+ * This is a full lifecycle operation, not a status write. It runs in the same
+ * fixture→match lock as every other transition, voids (never hard-deletes) the
+ * recorded events, retracts editorial commentary, clears the overview while
+ * capturing its prior content in the audit row, zeroes the score/clock/result,
+ * and invalidates any standings snapshot that may have consumed the result.
+ * Fixture identity, competition/season, participants, kickoff, venue, duration,
+ * registrations and lineups are preserved.
+ */
+export async function resetMatch(
+  auth: AuthContext,
+  matchId: string,
+  input: MatchReset,
+) {
+  const context = await requireMatchManage(auth, matchId);
+
+  const result = await db.transaction(async (tx) => {
+    const { match, fixture } = await lockMatch(tx, context.scope.fixtureId, matchId);
+    const now = new Date();
+
+    const beforeEvents = await eventSnapshot(tx, matchId);
+    const [previousOverview] = await tx
+      .select()
+      .from(matchOverviews)
+      .where(eq(matchOverviews.matchId, matchId));
+
+    const voidedEvents = await tx
+      .update(matchEvents)
+      .set({
+        voidedAt: now,
+        voidedBy: auth.userId,
+        voidReason: input.reason ?? 'Match reset',
+        updatedAt: now,
+      })
+      .where(and(eq(matchEvents.matchId, matchId), isNull(matchEvents.voidedAt)))
+      .returning({ id: matchEvents.id });
+
+    const retractedCommentary = await tx
+      .update(commentaryEntries)
+      .set({
+        status: 'retracted',
+        retractedAt: now,
+        retractedBy: auth.userId,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(commentaryEntries.matchId, matchId),
+          ne(commentaryEntries.status, 'retracted'),
+        ),
+      )
+      .returning({ id: commentaryEntries.id });
+
+    await tx.delete(matchOverviews).where(eq(matchOverviews.matchId, matchId));
+
+    const [updatedMatch] = await tx
+      .update(matches)
+      .set({
+        status: 'scheduled',
+        homeScore: 0,
+        awayScore: 0,
+        resultConfirmedAt: null,
+        confirmedBy: null,
+        startedAt: null,
+        endedAt: null,
+        currentMinute: null,
+        addedMinutes: null,
+        clockRunningAt: null,
+        clockAccumulatedSeconds: 0,
+        updatedAt: now,
+      })
+      .where(eq(matches.id, matchId))
+      .returning();
+    if (!updatedMatch) throw notFound('Match not found.');
+
+    // A never-published (draft) fixture must not be silently published by a
+    // reset; every other status returns to scheduled so the match can start.
+    const nextFixtureStatus = fixture.status === 'draft' ? 'draft' : 'scheduled';
+    const [updatedFixture] = await tx
+      .update(fixtures)
+      .set({ status: nextFixtureStatus, updatedAt: now })
+      .where(eq(fixtures.id, fixture.id))
+      .returning();
+    if (!updatedFixture) throw notFound('Fixture not found.');
+
+    await invalidateStandingsSnapshots(
+      tx,
+      auth.userId,
+      context.scope.seasonId,
+      matchId,
+      'Match reset',
+    );
+
+    await tx.insert(auditLogs).values({
+      actorUserId: auth.userId,
+      competitionId: context.scope.competitionId,
+      seasonId: context.scope.seasonId,
+      action: 'match.reset',
+      entityType: 'match',
+      entityId: matchId,
+      before: {
+        match,
+        fixture,
+        events: beforeEvents,
+        overview: previousOverview ?? null,
+      },
+      after: {
+        match: updatedMatch,
+        fixture: updatedFixture,
+        voidedEventIds: voidedEvents.map((row) => row.id),
+        retractedCommentaryIds: retractedCommentary.map((row) => row.id),
+        overviewCleared: Boolean(previousOverview),
+      },
+      reason: input.reason ?? null,
+    });
+
+    return { match: updatedMatch, fixture: updatedFixture };
+  });
+
+  broadcastMatchUpdate(matchId, result.match, 'match.reset');
+  return { match: result.match, fixtureId: result.fixture.id };
 }
 
 type MatchDetailsSnapshot = {

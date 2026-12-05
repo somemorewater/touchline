@@ -90,7 +90,7 @@ After a committed write, the server pushes a sanitized `match.update` frame to e
 `event` appears only for event frames. Reasons currently emitted:
 
 - `match.started`, `match.half_time`, `match.second_half`, `match.ended`
-- `match.postponed`, `match.cancelled`, `match.abandoned`, `match.rescheduled`
+- `match.postponed`, `match.cancelled`, `match.abandoned`, `match.rescheduled`, `match.reset`
 - `match.clock`
 - `event.recorded`, `event.replayed`, `event.corrected`, `event.voided`
 - `result.submitted`, `result.corrected`

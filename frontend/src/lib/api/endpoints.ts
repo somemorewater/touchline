@@ -451,6 +451,12 @@ export const matchesApi = {
       body: {},
     });
   },
+  reset(id: string, reason?: string | null) {
+    return request<{ match: MatchResultDto['match'] }>(`/matches/${id}/reset`, {
+      method: 'POST',
+      body: { reason: reason ?? null },
+    });
+  },
   updateVenue(id: string, venue: string | null) {
     return request<{ venue: string | null }>(`/matches/${id}/venue`, {
       method: 'PATCH',

@@ -972,6 +972,7 @@ function MatchAdminPanel({
             detail={detail}
             actions={actions}
             busy={pending !== null}
+            canManage={canManage}
             onAction={(action) => {
               void run(`match:${matchId}:${action}`, async () => {
                 await matchesApi.lifecycle(matchId, action);

@@ -1208,4 +1208,284 @@ if (!databaseUrl) {
       client.ws.close();
     });
   });
+
+  describe('match reset', () => {
+    it('resets a scheduled match to its initial state and preserves fixture details', async () => {
+      const world = await buildWorld(2);
+      const match = await readyMatch(world);
+      const [fixtureBefore] = await sql<{ scheduled_at: string; venue: string | null; status: string }[]>`
+        SELECT scheduled_at, venue, status FROM fixtures WHERE id = ${match.fixtureId}
+      `;
+
+      const reset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: world.adminToken,
+        payload: { reason: 'Kickoff voided.' },
+      });
+      expect(reset.statusCode).toBe(200);
+      expect(reset.json().data).toMatchObject({
+        match: { status: 'scheduled', homeScore: 0, awayScore: 0 },
+      });
+
+      const [matchRow] = await sql<{
+        status: string;
+        home_score: number;
+        away_score: number;
+        clock_running_at: string | null;
+        started_at: string | null;
+        result_confirmed_at: string | null;
+      }[]>`
+        SELECT status, home_score, away_score, clock_running_at, started_at, result_confirmed_at
+        FROM matches WHERE id = ${match.matchId}
+      `;
+      expect(matchRow).toMatchObject({
+        status: 'scheduled',
+        home_score: 0,
+        away_score: 0,
+        clock_running_at: null,
+        started_at: null,
+        result_confirmed_at: null,
+      });
+
+      const [fixtureAfter] = await sql<{ scheduled_at: string; venue: string | null; status: string }[]>`
+        SELECT scheduled_at, venue, status FROM fixtures WHERE id = ${match.fixtureId}
+      `;
+      expect(fixtureAfter?.status).toBe('scheduled');
+      expect(new Date(fixtureAfter!.scheduled_at).getTime()).toBe(
+        new Date(fixtureBefore!.scheduled_at).getTime(),
+      );
+      expect(fixtureAfter?.venue).toEqual(fixtureBefore?.venue);
+
+      const [audit] = await db
+        .select()
+        .from(auditLogsTable)
+        .where(
+          and(
+            eq(auditLogsTable.entityId, match.matchId),
+            eq(auditLogsTable.action, 'match.reset'),
+          ),
+        );
+      expect(audit?.action).toBe('match.reset');
+      expect(audit?.reason).toBe('Kickoff voided.');
+    });
+
+    it('voids events, clears the clock and recalculates the score when resetting an in-progress match', async () => {
+      const world = await buildWorld(2);
+      const official = await createOfficial(world.competitionId);
+      const match = await readyMatch(world);
+      await assignOfficial(world.adminToken, match.matchId, official.userId);
+      await http('POST', `/api/v1/matches/${match.matchId}/start`, {
+        token: official.token,
+        payload: {},
+      });
+      const homePlayer = await addPlayer(world.teams[0]!.registrationId, world.seasonId);
+      const goal = await http('POST', `/api/v1/matches/${match.matchId}/events`, {
+        token: official.token,
+        payload: {
+          clientEventId: randomUUID(),
+          eventType: 'goal',
+          teamRegistrationId: world.teams[0]!.registrationId,
+          playerRegistrationId: homePlayer,
+          minute: 12,
+        },
+      });
+      expect(goal.statusCode).toBe(201);
+
+      const reset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: world.adminToken,
+        payload: {},
+      });
+      expect(reset.statusCode).toBe(200);
+      expect(reset.json().data).toMatchObject({
+        match: {
+          status: 'scheduled',
+          homeScore: 0,
+          awayScore: 0,
+          currentMinute: null,
+          clockRunningAt: null,
+          startedAt: null,
+          endedAt: null,
+        },
+      });
+
+      const [event] = await sql<{ voided_at: string | null; void_reason: string | null }[]>`
+        SELECT voided_at, void_reason FROM match_events WHERE match_id = ${match.matchId}
+      `;
+      expect(event?.voided_at).not.toBeNull();
+      expect(event?.void_reason).toBe('Match reset');
+
+      const publicEvents = await http('GET', `/api/v1/matches/${match.matchId}/events`);
+      expect(publicEvents.statusCode).toBe(200);
+      expect(publicEvents.json().data).toHaveLength(0);
+
+      const result = await http('GET', `/api/v1/matches/${match.matchId}/result`);
+      expect(result.json().data).toMatchObject({
+        score: { homeScore: 0, awayScore: 0 },
+        derivedScore: { homeScore: 0, awayScore: 0 },
+      });
+    });
+
+    it('clears a confirmed result and returns a completed match to scheduled', async () => {
+      const world = await buildWorld(2);
+      const official = await createOfficial(world.competitionId);
+      const match = await readyMatch(world);
+      await assignOfficial(world.adminToken, match.matchId, official.userId);
+      await http('POST', `/api/v1/matches/${match.matchId}/start`, {
+        token: official.token,
+        payload: {},
+      });
+      const homePlayer = await addPlayer(world.teams[0]!.registrationId, world.seasonId);
+      await http('POST', `/api/v1/matches/${match.matchId}/events`, {
+        token: official.token,
+        payload: {
+          clientEventId: randomUUID(),
+          eventType: 'goal',
+          teamRegistrationId: world.teams[0]!.registrationId,
+          playerRegistrationId: homePlayer,
+          minute: 10,
+        },
+      });
+      await http('POST', `/api/v1/matches/${match.matchId}/half-time`, {
+        token: official.token,
+        payload: {},
+      });
+      await http('POST', `/api/v1/matches/${match.matchId}/second-half`, {
+        token: official.token,
+        payload: {},
+      });
+      await http('POST', `/api/v1/matches/${match.matchId}/end`, {
+        token: official.token,
+        payload: {},
+      });
+      const report = await http('POST', `/api/v1/matches/${match.matchId}/report`, {
+        token: official.token,
+        payload: {},
+      });
+      expect(report.statusCode).toBe(200);
+
+      const reset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: world.adminToken,
+        payload: { reason: 'Result set aside.' },
+      });
+      expect(reset.statusCode).toBe(200);
+      expect(reset.json().data).toMatchObject({
+        match: {
+          status: 'scheduled',
+          resultConfirmedAt: null,
+          confirmedBy: null,
+          homeScore: 0,
+          awayScore: 0,
+        },
+      });
+
+      const [fixture] = await sql<{ status: string }[]>`
+        SELECT status FROM fixtures WHERE id = ${match.fixtureId}
+      `;
+      expect(fixture?.status).toBe('scheduled');
+
+      const history = await http('GET', `/api/v1/matches/${match.matchId}/result/history`, {
+        token: world.adminToken,
+      });
+      expect(history.statusCode).toBe(200);
+      expect(
+        (history.json().data as Array<{ action: string }>).some(
+          (row) => row.action === 'match.result.submitted',
+        ),
+      ).toBe(true);
+    });
+
+    it('retracts commentary and clears the overview while preserving them in the audit record', async () => {
+      const world = await buildWorld(2);
+      const match = await readyMatch(world);
+      const commentary = await http('POST', `/api/v1/matches/${match.matchId}/commentary`, {
+        token: world.adminToken,
+        payload: { kind: 'commentary', body: 'A lively opening.', minute: 5 },
+      });
+      expect(commentary.statusCode).toBe(201);
+      const overview = await http('PUT', `/api/v1/matches/${match.matchId}/overview`, {
+        token: world.adminToken,
+        payload: {
+          introduction: 'Preview text.',
+          preMatchNotes: null,
+          liveSummary: null,
+          narrative: null,
+        },
+      });
+      expect(overview.statusCode).toBe(200);
+
+      const reset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: world.adminToken,
+        payload: {},
+      });
+      expect(reset.statusCode).toBe(200);
+
+      const [entry] = await sql<{ status: string }[]>`
+        SELECT status FROM commentary_entries WHERE match_id = ${match.matchId}
+      `;
+      expect(entry?.status).toBe('retracted');
+      const [overviewRow] = await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM match_overviews WHERE match_id = ${match.matchId}
+      `;
+      expect(overviewRow?.count).toBe(0);
+
+      const [audit] = await db
+        .select()
+        .from(auditLogsTable)
+        .where(
+          and(
+            eq(auditLogsTable.entityId, match.matchId),
+            eq(auditLogsTable.action, 'match.reset'),
+          ),
+        );
+      const after = audit?.after as {
+        overviewCleared?: boolean;
+        retractedCommentaryIds?: string[];
+      };
+      expect(after?.overviewCleared).toBe(true);
+      expect(after?.retractedCommentaryIds?.length).toBe(1);
+    });
+
+    it('forbids officials, captains and anonymous callers from resetting a match', async () => {
+      const world = await buildWorld(2);
+      const official = await createOfficial(world.competitionId);
+      const match = await readyMatch(world);
+      await assignOfficial(world.adminToken, match.matchId, official.userId);
+
+      const officialReset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: official.token,
+        payload: {},
+      });
+      expect(officialReset.statusCode).toBe(403);
+
+      const captainReset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        token: world.teams[0]!.captainToken,
+        payload: {},
+      });
+      expect(captainReset.statusCode).toBe(403);
+
+      const anonymousReset = await http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+        payload: {},
+      });
+      expect(anonymousReset.statusCode).toBe(401);
+    });
+
+    it('serializes concurrent resets without leaving partial state', async () => {
+      const world = await buildWorld(2);
+      const match = await readyMatch(world);
+      const [first, second] = await Promise.all([
+        http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+          token: world.adminToken,
+          payload: {},
+        }),
+        http('POST', `/api/v1/matches/${match.matchId}/reset`, {
+          token: world.adminToken,
+          payload: {},
+        }),
+      ]);
+      expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+      const [matchRow] = await sql<{ status: string; home_score: number; away_score: number }[]>`
+        SELECT status, home_score, away_score FROM matches WHERE id = ${match.matchId}
+      `;
+      expect(matchRow).toMatchObject({ status: 'scheduled', home_score: 0, away_score: 0 });
+    });
+  });
 }
