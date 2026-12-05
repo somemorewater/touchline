@@ -36,6 +36,7 @@ export const playerRegistrationListQuerySchema = z
     teamRegistrationId: uuidSchema.optional(),
     status: z.enum(registrationStatuses).optional(),
     displayStatus: z.enum([...registrationStatuses, 'pending_changes', 'rejected_changes']).optional(),
+    q: z.string().trim().max(180).optional(),
   })
   .strict();
 

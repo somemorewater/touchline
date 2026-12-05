@@ -13,6 +13,7 @@ const statisticsBaseSchema = z
     matchId: uuidSchema.optional(),
     from: dateOnlySchema.optional(),
     to: dateOnlySchema.optional(),
+    q: z.string().trim().max(180).optional(),
     limit: z.coerce.number().int().min(1).max(500).default(100),
     offset: z.coerce.number().int().min(0).default(0),
   })
@@ -31,6 +32,7 @@ export const playerStatisticsQuerySchema = statisticsFilterSchema;
 export const teamStatisticsQuerySchema = statisticsBaseSchema.omit({
   playerId: true,
   playerRegistrationId: true,
+  q: true,
 });
 
 export const playerRankingsQuerySchema = z

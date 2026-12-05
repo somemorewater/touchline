@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../database/client.js';
 import {
   auditLogs,
@@ -43,6 +43,11 @@ type EditReviewInput = z.infer<typeof playerRegistrationEditReviewSchema>;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const ACTIVE_STATUSES = ['submitted', 'under_review', 'approved'] as const;
+
+/** Escape LIKE wildcards so a name search treats `%`, `_` and `\` literally. */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 
 interface RegistrationScope {
   registration: typeof playerRegistrations.$inferSelect;
@@ -454,6 +459,13 @@ export async function listPlayerRegistrations(
     conditions.push(
       eq(playerRegistrations.teamRegistrationId, filters.teamRegistrationId),
     );
+  }
+  // Name search runs in the database across the whole visible set, not just the
+  // rows a page happens to hold. Every whitespace-separated token must match
+  // (case-insensitively, partially) so "john", "doe" and "john doe" all work.
+  const searchTokens = (filters.q ?? '').trim().split(/\s+/).filter(Boolean);
+  for (const token of searchTokens) {
+    conditions.push(ilike(players.fullName, `%${escapeLikePattern(token)}%`));
   }
   const derivedEditFilter = filters.displayStatus === 'pending_changes' || filters.displayStatus === 'rejected_changes';
   const registrationStatusFilter: typeof playerRegistrations.$inferSelect.status | undefined =

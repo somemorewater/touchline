@@ -231,6 +231,7 @@ export const registrationsApi = {
       teamRegistrationId?: string;
       status?: string;
       displayStatus?: string;
+      q?: string;
     } = {},
   ) {
     return request<PlayerRegistrationDto[]>('/player-registrations', { query: query as Query });
@@ -573,7 +574,7 @@ export interface LineupPlayerInput {
 /* ------------------------------ statistics ------------------------------- */
 
 export const statisticsApi = {
-  players(query: { competitionId?: string; seasonId?: string; groupId?: string; teamId?: string; limit?: number; offset?: number }) {
+  players(query: { competitionId?: string; seasonId?: string; groupId?: string; teamId?: string; q?: string; limit?: number; offset?: number }) {
     return request<PlayerStatisticsRowDto[]>('/statistics/players', { query: query as Query });
   },
   player(id: string, query: { competitionId?: string; seasonId?: string } = {}) {

@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/endpoints';
 import type { MatchEventDto, MatchSquadDto, MatchSquadPlayerDto } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/format';
+import { matchesPlayerName } from '@/lib/playerSearch';
 import { statusLabel } from '@/lib/match';
 import { DISPLAY_TIME_ZONE, type MatchStatus } from '@/types';
 import styles from './OperatorControlRoom.module.css';
@@ -416,8 +417,8 @@ export function OperatorControlRoom() {
               {(['home', 'away'] as const).map((side) => {
                 const teamIdForSide = side === 'home' ? squad?.homeRegistrationId : squad?.awayRegistrationId;
                 const list = squadFor(teamIdForSide ?? '').filter((entry) => {
-                  const term = playerSearch.trim().toLowerCase();
-                  return !term || entry.fullName.toLowerCase().includes(term) || String(entry.shirtNumber ?? '').includes(term);
+                  const term = playerSearch.trim();
+                  return !term || matchesPlayerName(entry.fullName, term) || String(entry.shirtNumber ?? '').includes(term);
                 });
                 return list.length === 0 ? null : (
                   <optgroup key={side} label={side === 'home' ? 'Home Team' : 'Away Team'}>

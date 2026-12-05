@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/endpoints';
 import type { GroupDto, PlayerRegistrationDto, PlayerRegistrationHistoryDto, TeamListEntryDto } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/format';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { positionLabel } from '@/lib/positions';
 import { DISPLAY_TIME_ZONE } from '@/types';
 import { AdminSection, Feedback, Field, statusLabel, useAdminAction } from './ui';
@@ -475,14 +476,21 @@ function PlayerRegistrations({ seasonId, competitionId }: { seasonId: string; co
   const canReview = canIn('registrations.review', competitionId);
   const [status, setStatus] = useState('');
   const [teamFilter, setTeamFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
 
   const entriesQ = useQuery({
     queryKey: ['admin-team-entries', seasonId],
     queryFn: () => teamsApi.entries(seasonId),
   });
   const registrationsQ = useQuery({
-    queryKey: ['admin-registrations', seasonId, status],
-    queryFn: () => registrationsApi.list({ seasonId, displayStatus: status || undefined }),
+    queryKey: ['admin-registrations', seasonId, status, debouncedSearch],
+    queryFn: () =>
+      registrationsApi.list({
+        seasonId,
+        displayStatus: status || undefined,
+        q: debouncedSearch.trim() || undefined,
+      }),
   });
 
   const invalidate = () => {
@@ -500,6 +508,15 @@ function PlayerRegistrations({ seasonId, competitionId }: { seasonId: string; co
       <Feedback notice={action.notice} />
 
       <div className={styles.filterRow}>
+        <Field label="Search player">
+          <input
+            className="tl-input"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="First or last name"
+          />
+        </Field>
         <Field label="Status">
           <select className="tl-select" value={status} onChange={(event) => setStatus(event.target.value)}>
             <option value="">All statuses</option>

@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
 import { useActiveCompetition } from '@/features/competitions/CompetitionContext';
 import { useTeamMap } from '@/features/teams/hooks';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { positionLabel } from '@/lib/positions';
 import { usePlayers } from './hooks';
 import styles from './Players.module.css';
@@ -13,12 +14,13 @@ import styles from './Players.module.css';
 export function PlayersView() {
   const { competition, season } = useActiveCompetition();
   const { teams } = useTeamMap(competition?.id, season?.id);
-  const q = usePlayers({ competitionId: competition?.id });
   const [text, setText] = useState('');
+  const debouncedText = useDebouncedValue(text, 250);
+  const q = usePlayers({ competitionId: competition?.id, q: debouncedText.trim() || undefined });
   const [teamId, setTeamId] = useState('');
   const rows = useMemo(
-    () => (q.data ?? []).filter((p) => (!teamId || p.teamId === teamId) && (!text.trim() || p.fullName.toLowerCase().includes(text.trim().toLowerCase()))),
-    [q.data, text, teamId],
+    () => (q.data ?? []).filter((p) => !teamId || p.teamId === teamId),
+    [q.data, teamId],
   );
 
   return (
@@ -34,7 +36,7 @@ export function PlayersView() {
         </label>
       </div>
       {q.isLoading ? <Skeleton lines={5} /> : q.isError ? <ErrorState onRetry={() => void q.refetch()} /> : rows.length === 0 ? (
-        (q.data ?? []).length === 0 ? (
+        text.trim().length === 0 && (q.data ?? []).length === 0 ? (
           <EmptyState title="No players registered yet">Captains register their squads, and players appear here once an administrator approves them.</EmptyState>
         ) : (
           <EmptyState title="No players match">Try a different name or team.</EmptyState>

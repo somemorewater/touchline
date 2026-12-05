@@ -650,5 +650,58 @@ if (!databaseUrl) {
       expect(list.statusCode).toBe(200);
       expect(list.json().data).toEqual([]);
     });
+
+    it('searches player names by first, last, full, partial, case and repeated whitespace', async () => {
+      const superToken = await createSuperAdmin();
+      const competitionId = await createCompetition(superToken);
+      const seasonId = await createSeason(superToken, competitionId);
+      const setup = await setupTeam(
+        superToken,
+        seasonId,
+        unique('Team'),
+        `${unique('captain')}@example.test`,
+      );
+
+      for (const fullName of ['John Doe', 'Jane Smith']) {
+        const submit = await http('POST', '/api/v1/player-registrations', {
+          token: setup.captainToken,
+          payload: { teamRegistrationId: setup.teamRegistrationId, player: { fullName } },
+        });
+        expect(submit.statusCode).toBe(201);
+      }
+
+      const search = async (q: string) => {
+        const response = await http(
+          'GET',
+          `/api/v1/player-registrations?seasonId=${seasonId}&q=${encodeURIComponent(q)}`,
+          { token: superToken },
+        );
+        expect(response.statusCode).toBe(200);
+        return (response.json().data as Array<{ player: { fullName: string } }>).map(
+          (row) => row.player.fullName,
+        );
+      };
+
+      expect(await search('john')).toEqual(['John Doe']);
+      expect(await search('doe')).toEqual(['John Doe']);
+      expect(await search('joh')).toEqual(['John Doe']);
+      expect(await search('john doe')).toEqual(['John Doe']);
+      expect(await search('JOHN DOE')).toEqual(['John Doe']);
+      expect(await search('  john   doe  ')).toEqual(['John Doe']);
+      expect(await search('jane')).toEqual(['Jane Smith']);
+      expect(await search('nobody')).toEqual([]);
+
+      const combined = await http(
+        'GET',
+        `/api/v1/player-registrations?seasonId=${seasonId}&teamRegistrationId=${setup.teamRegistrationId}&q=smith`,
+        { token: superToken },
+      );
+      expect(combined.statusCode).toBe(200);
+      expect(
+        (combined.json().data as Array<{ player: { fullName: string } }>).map(
+          (row) => row.player.fullName,
+        ),
+      ).toEqual(['Jane Smith']);
+    });
   });
 }

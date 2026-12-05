@@ -427,7 +427,14 @@ export async function getPlayerStatistics(
       ? eligible.playerRegistrations
       : undefined;
   const rows = await aggregatePlayerStatistics(db, eligible.matches, restrict);
-  return rows.slice(filter.offset, filter.offset + filter.limit);
+  const tokens = (filter.q ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matched = tokens.length === 0
+    ? rows
+    : rows.filter((row) => {
+        const name = row.playerName.toLowerCase();
+        return tokens.every((token) => name.includes(token));
+      });
+  return matched.slice(filter.offset, filter.offset + filter.limit);
 }
 
 function sumPlayerRows(rows: PlayerStatisticsRow[]): Omit<PlayerStatisticsRow, 'playerRegistrationId' | 'playerId' | 'playerName' | 'teamRegistrationId' | 'teamId' | 'teamName' | 'seasonId' | 'shirtNumber'> {

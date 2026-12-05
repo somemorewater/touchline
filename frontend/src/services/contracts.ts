@@ -42,7 +42,7 @@ export interface TeamService {
 }
 
 export interface PlayerService {
-  list(q: { teamId?: Id; competitionId?: Id }): Promise<Player[]>;
+  list(q: { teamId?: Id; competitionId?: Id; q?: string }): Promise<Player[]>;
   get(playerId: Id): Promise<Player | null>;
   statistics(q: { competitionId: Id; seasonId: Id }): Promise<PlayerStatistics[]>;
 }

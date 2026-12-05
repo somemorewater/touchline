@@ -9,6 +9,7 @@ import {
   teamsApi,
 } from '@/lib/api/endpoints';
 import { ApiError, getAccessToken } from '@/lib/api/client';
+import { matchesPlayerName } from '@/lib/playerSearch';
 import type {
   AnnouncementDto,
   CompetitionDto,
@@ -294,14 +295,14 @@ function toLineup(
 }
 
 /** Best-effort registration→player lookup. Public callers fall back to statistics only. */
-async function loadRegistrationIndex(competitionId?: string, seasonId?: string) {
+async function loadRegistrationIndex(competitionId?: string, seasonId?: string, q?: string) {
   // Player registrations require authentication; do not issue a request that
   // is guaranteed to be rejected for anonymous/public match pages.
   const registrationsQ = getAccessToken()
     ? registrationsApi.list({ competitionId, seasonId }).catch(() => [] as PlayerRegistrationDto[])
     : Promise.resolve([] as PlayerRegistrationDto[]);
   const [stats, registrations] = await Promise.all([
-    statisticsApi.players({ competitionId, seasonId, limit: 500 }).catch(() => [] as PlayerStatisticsRowDto[]),
+    statisticsApi.players({ competitionId, seasonId, q, limit: 500 }).catch(() => [] as PlayerStatisticsRowDto[]),
     registrationsQ,
   ]);
 
@@ -416,8 +417,8 @@ export const apiServices: Services = {
   },
 
   players: {
-    async list({ teamId, competitionId }) {
-      const index = await loadRegistrationIndex(competitionId);
+    async list({ teamId, competitionId, q }) {
+      const index = await loadRegistrationIndex(competitionId, undefined, q);
       const seen = new Map<string, Player>();
       for (const row of index.stats) {
         if (teamId && row.teamId !== teamId) continue;
@@ -425,6 +426,7 @@ export const apiServices: Services = {
       }
       for (const entry of index.registrations) {
         if (teamId && entry.team.id !== teamId) continue;
+        if (q && !matchesPlayerName(entry.player.fullName, q)) continue;
         if (!seen.has(entry.playerId)) seen.set(entry.playerId, toPlayerFromRegistration(entry));
       }
       return [...seen.values()].sort((a, b) => a.fullName.localeCompare(b.fullName));
@@ -594,16 +596,15 @@ export const apiServices: Services = {
       const playerSeen = new Set<string>();
       for (const row of players) {
         if (playerSeen.has(row.playerId)) continue;
-        if (row.playerName.toLowerCase().includes(q)) {
-          playerSeen.add(row.playerId);
-          out.push({
-            kind: 'player',
-            id: row.playerId,
-            title: row.playerName,
-            subtitle: row.teamName,
-            href: `/players/${row.playerId}`,
-          });
-        }
+        if (!matchesPlayerName(row.playerName, query)) continue;
+        playerSeen.add(row.playerId);
+        out.push({
+          kind: 'player',
+          id: row.playerId,
+          title: row.playerName,
+          subtitle: row.teamName,
+          href: `/players/${row.playerId}`,
+        });
       }
       for (const fixture of fixtures) {
         if (!fixture.match) continue;

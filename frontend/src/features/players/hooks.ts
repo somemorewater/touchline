@@ -3,8 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { services } from '@/services';
 
-export const usePlayers = (q: { teamId?: string; competitionId?: string }) =>
-  useQuery({ queryKey: ['players', q], queryFn: () => services.players.list(q) });
+export const usePlayers = (params: { teamId?: string; competitionId?: string; q?: string }) =>
+  useQuery({ queryKey: ['players', params], queryFn: () => services.players.list(params) });
 export const usePlayer = (id: string) =>
   useQuery({
     queryKey: ['player', id],
