@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { errorMessage } from '@/lib/api/client';
+import { useErrorReporter } from '@/features/errors/ErrorProvider';
 import { lineupsApi } from '@/lib/api/endpoints';
 import type { LineupDto } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/format';
@@ -26,8 +26,8 @@ const AVAILABILITY_LEAD_MS = 60 * 60 * 1000;
 
 export function LineupPublishingPanel(props: Props) {
   const queryClient = useQueryClient();
+  const { report } = useErrorReporter();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const scheduledMs = props.scheduledAt ? Date.parse(props.scheduledAt) : null;
   const availableAt = scheduledMs !== null ? new Date(scheduledMs - AVAILABILITY_LEAD_MS).toISOString() : null;
@@ -35,7 +35,6 @@ export function LineupPublishingPanel(props: Props) {
 
   const publish = async (lineupId: string) => {
     setBusyId(lineupId);
-    setError(null);
     setNotice(null);
     try {
       await lineupsApi.publish(lineupId);
@@ -47,7 +46,7 @@ export function LineupPublishingPanel(props: Props) {
       ]);
       setNotice('Lineup published. It will become public at the scheduled availability time.');
     } catch (cause) {
-      setError(errorMessage(cause));
+      report(cause);
     } finally {
       setBusyId(null);
     }
@@ -65,7 +64,6 @@ export function LineupPublishingPanel(props: Props) {
         Public availability: {availableAt ? formatDateTime(availableAt, DISPLAY_TIME_ZONE) : 'Set the match kick-off first'}
         {props.scheduledAt ? ' (kick-off minus one hour)' : ''}
       </p>
-      {error ? <p className="tl-alert tl-alert-error" role="alert">{error}</p> : null}
       {notice ? <p className="tl-alert tl-alert-success" role="status">{notice}</p> : null}
       <div className={styles.sides}>
         {sides.map(({ id, name, side }) => {

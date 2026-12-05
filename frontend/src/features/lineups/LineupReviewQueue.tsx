@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Undo2 } from 'lucide-react';
-import { errorMessage } from '@/lib/api/client';
+import { useErrorReporter } from '@/features/errors/ErrorProvider';
 import { lineupsApi } from '@/lib/api/endpoints';
 import type { LineupReviewItemDto, LineupReviewPlayerDto } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/format';
@@ -121,10 +121,10 @@ export function LineupReviewQueue({
   seasonId: string;
 }) {
   const queryClient = useQueryClient();
+  const { report } = useErrorReporter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [returningId, setReturningId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const queueQ = useQuery({
@@ -149,14 +149,13 @@ export function LineupReviewQueue({
 
   const approve = async (item: LineupReviewItemDto) => {
     setBusyId(item.id);
-    setError(null);
     setNotice(null);
     try {
       await lineupsApi.confirm(item.id);
       await refresh(item.matchId);
       setNotice(`${item.teamName} lineup approved. It is now the official lineup for match operators.`);
     } catch (cause) {
-      setError(errorMessage(cause));
+      report(cause);
     } finally {
       setBusyId(null);
     }
@@ -165,13 +164,11 @@ export function LineupReviewQueue({
   const startReturn = (item: LineupReviewItemDto) => {
     setReturningId(item.id);
     setReason('');
-    setError(null);
     setNotice(null);
   };
 
   const returnLineup = async (item: LineupReviewItemDto) => {
     setBusyId(item.id);
-    setError(null);
     setNotice(null);
     try {
       await lineupsApi.returnLineup(item.id, reason.trim());
@@ -180,7 +177,7 @@ export function LineupReviewQueue({
       setReason('');
       setNotice(`${item.teamName} lineup returned. The team can edit and resubmit it.`);
     } catch (cause) {
-      setError(errorMessage(cause));
+      report(cause);
     } finally {
       setBusyId(null);
     }
@@ -201,7 +198,6 @@ export function LineupReviewQueue({
         <span className="tl-badge">{pending.length} awaiting review</span>
       </div>
 
-      {error ? <p className="tl-alert tl-alert-error" role="alert">{error}</p> : null}
       {notice ? <p className="tl-alert tl-alert-success" role="status">{notice}</p> : null}
 
       {queueQ.isLoading ? <p className="tl-muted">Loading lineups…</p> : queueQ.isError ? (

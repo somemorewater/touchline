@@ -263,7 +263,7 @@ export function OperatorControlRoom() {
               <div><dt>Connection</dt><dd>{live.state}</dd></div>
             </dl>
           </div>
-          <Feedback error={action.error} notice={action.notice} />
+          <Feedback notice={action.notice} />
 
           <div className={styles.quick}>
             <button type="button" className="tl-btn tl-btn-primary" onClick={() => openDialog('event')}>Goal / incident</button>

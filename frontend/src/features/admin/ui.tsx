@@ -2,39 +2,46 @@
 
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorMessage } from '@/lib/api/client';
+import { normalizeError } from '@/lib/api/errors';
+import { useErrorReporter } from '@/features/errors/ErrorProvider';
 import styles from './Admin.module.css';
 
-/** Shared async-action state so every admin form has the same feedback. */
+/**
+ * Shared async-action state for every admin form.
+ *
+ * Failures are surfaced through the centralized error modal (see
+ * `ErrorProvider`); successful actions keep the inline success feedback.
+ */
 export function useAdminAction() {
   const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { report } = useErrorReporter();
 
-  const run = useCallback(async (key: string, action: () => Promise<string | void>) => {
+  const run = useCallback(async function runAction(
+    key: string,
+    action: () => Promise<string | void>,
+  ) {
     setPending(key);
-    setError(null);
     setNotice(null);
     try {
       const message = await action();
       if (message) setNotice(message);
     } catch (cause) {
-      setError(errorMessage(cause));
+      const retryable = normalizeError(cause).retryable;
+      report(
+        cause,
+        retryable ? { retry: () => { void runAction(key, action); } } : undefined,
+      );
     } finally {
       setPending(null);
     }
-  }, []);
+  }, [report]);
 
-  return { pending, error, notice, setError, setNotice, run };
+  return { pending, notice, setNotice, run };
 }
 
-export function Feedback({ error, notice }: { error: string | null; notice: string | null }) {
-  return (
-    <>
-      {error ? <p className="tl-alert tl-alert-error" role="alert">{error}</p> : null}
-      {notice ? <p className="tl-alert tl-alert-success" role="status">{notice}</p> : null}
-    </>
-  );
+export function Feedback({ notice }: { notice: string | null }) {
+  return notice ? <p className="tl-alert tl-alert-success" role="status">{notice}</p> : null;
 }
 
 export function AdminSection({

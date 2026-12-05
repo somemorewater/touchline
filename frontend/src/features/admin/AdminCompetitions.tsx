@@ -49,7 +49,7 @@ export function AdminCompetitions() {
       title="Competitions, seasons and groups"
       description="Competitions are created globally, then administered inside their own scope. The backend still checks each transition."
     >
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <div className={styles.list}>
         {competitions.map((entry) => {

@@ -128,7 +128,7 @@ function UsersPanel({ competitionId }: { competitionId?: string }) {
           }}
         >
           <strong>Add an operational account</strong>
-          <Feedback error={accountAction.error} notice={accountAction.notice} />
+          <Feedback notice={accountAction.notice} />
           <div className={styles.formGrid}>
             <Field label="Display name"><input className="tl-input" required value={newName} onChange={(e) => setNewName(e.target.value)} /></Field>
             <Field label="Email"><input className="tl-input" type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></Field>
@@ -284,7 +284,7 @@ function UserDetail({
         <span className="tl-badge">{user.suspendedAt ? 'Suspended' : user.isActive ? 'Active' : 'Inactive'}</span>
       </header>
 
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <h4>Role assignments</h4>
       {rolesQ.isLoading ? <p className={styles.muted}>Loading roles…</p> : rolesQ.isError ? (
@@ -532,7 +532,7 @@ function AdminAccountsPanel({ competitionId }: { competitionId?: string }) {
   return (
     <>
       <h3 className={styles.subheading}><ShieldCheck size={16} aria-hidden /> Administrator accounts</h3>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       {accountsQ.isLoading ? <p className={styles.muted}>Loading administrators…</p> : accountsQ.isError ? (
         <p className="tl-alert tl-alert-error" role="alert">Could not load administrator accounts.</p>
@@ -756,7 +756,7 @@ function AnnouncementsPanel({ competitionId }: { competitionId?: string }) {
   return (
     <>
       <h3 className={styles.subheading}><Megaphone size={16} aria-hidden /> Announcements</h3>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <div className={styles.filterRow}>
         <Field label="Status">

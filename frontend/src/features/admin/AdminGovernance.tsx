@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FilePlus2, Gavel, Plus, Scale, Trash2 } from 'lucide-react';
 import { useActiveCompetition } from '@/features/competitions/CompetitionContext';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useErrorReporter } from '@/features/errors/ErrorProvider';
 import {
   disciplinaryApi,
   disputesApi,
@@ -287,7 +288,7 @@ function DisciplinaryDetail({
       </header>
 
       <p className={styles.pre}>{record.description}</p>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <h4>Entries returned by the server</h4>
       {(record.entries ?? []).length === 0 ? (
@@ -683,7 +684,7 @@ function CreateCaseForm({
       }}
     >
       <h4>Open a disciplinary case</h4>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
       <div className={styles.formGrid}>
         <Field label="Subject type">
           <select className="tl-select" value={subjectType} onChange={(event) => { setSubjectType(event.target.value); setSubjectId(''); }}>
@@ -884,7 +885,7 @@ function DisputeDetail({
 
       <p className={styles.pre}>{record.description}</p>
       {record.decision ? <p className="tl-alert tl-alert-info">Decision: {record.decision}</p> : null}
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <h4>Entries returned by the server</h4>
       {(record.entries ?? []).length === 0 ? (
@@ -1163,7 +1164,7 @@ function CreateDisputeForm({
       }}
     >
       <h4>Open a dispute</h4>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
       <div className={styles.formGrid}>
         <Field label="Subject type">
           <select className="tl-select" value={subjectType} onChange={(event) => setSubjectType(event.target.value)}>
@@ -1221,6 +1222,7 @@ function CreateDisputeForm({
 
 function EvidencePanel({ kind, id, onChanged }: { kind: 'case' | 'dispute'; id: string; onChanged: () => void }) {
   const action = useAdminAction();
+  const { report } = useErrorReporter();
   const queryClient = useQueryClient();
   const key = kind === 'case' ? 'admin-case-evidence' : 'admin-dispute-evidence';
   const q = useQuery({
@@ -1245,14 +1247,14 @@ function EvidencePanel({ kind, id, onChanged }: { kind: 'case' | 'dispute'; id: 
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (cause) {
-      action.setError(cause instanceof Error ? cause.message : 'The file could not be downloaded.');
+      report(cause, { title: 'Download failed', description: "The file couldn't be downloaded. Please try again." });
     }
   };
 
   return (
     <div className={styles.detail}>
       <h4><FilePlus2 size={15} aria-hidden /> Evidence</h4>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       {q.isLoading ? <p className={styles.muted}>Loading evidence…</p> : q.isError ? (
         <p className="tl-alert tl-alert-error" role="alert">Could not load evidence.</p>

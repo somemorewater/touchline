@@ -6,6 +6,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Flag, ListChecks, Pencil, RefreshCw, Shuffle, Trophy, Undo2 } from 'lucide-react';
 import { useActiveCompetition } from '@/features/competitions/CompetitionContext';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useErrorReporter } from '@/features/errors/ErrorProvider';
 import { EmptyState } from '@/components/ui/States';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
@@ -120,7 +121,7 @@ function FixtureManagement({ competitionId, seasonId }: { competitionId: string;
 
   return (
     <>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <h3 className={styles.subheading}><ListChecks size={16} aria-hidden /> Fixtures</h3>
       {fixturesQ.isLoading ? <p className={styles.muted}>Loading fixtures…</p> : fixturesQ.isError ? (
@@ -216,6 +217,7 @@ function FixtureRow({
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [reinstateConfirmOpen, setReinstateConfirmOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const { report } = useErrorReporter();
   const matchId = fixture.match?.id ?? null;
   const group = groups.find((entry) => entry.id === fixture.groupId);
   const detailsEditable = Boolean(
@@ -245,6 +247,8 @@ function FixtureRow({
       await fixturesApi.cancel(fixture.id);
       onChanged(matchId);
       setCancelConfirmOpen(false);
+    } catch (cause) {
+      report(cause);
     } finally {
       setBusyAction(null);
     }
@@ -257,6 +261,8 @@ function FixtureRow({
       await matchesApi.reinstate(matchId);
       onChanged(matchId);
       setReinstateConfirmOpen(false);
+    } catch (cause) {
+      report(cause);
     } finally {
       setBusyAction(null);
     }
@@ -1287,7 +1293,7 @@ function StandingsPanel({ competitionId, seasonId }: { competitionId: string; se
   return (
     <>
       <h3 className={styles.subheading}><Trophy size={16} aria-hidden /> Standings</h3>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <div className={styles.filterRow}>
         <Field label="Group">

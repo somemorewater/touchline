@@ -72,7 +72,7 @@ function TeamEntries({ competitionId, seasonId }: { competitionId: string; seaso
 
   return (
     <>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <h3 className={styles.subheading}>Season entries</h3>
       {entriesQ.isLoading ? <p className={styles.muted}>Loading team entries…</p> : entriesQ.isError ? (
@@ -497,7 +497,7 @@ function PlayerRegistrations({ seasonId, competitionId }: { seasonId: string; co
   return (
     <>
       <h3 className={styles.subheading}>Player registrations</h3>
-      <Feedback error={action.error} notice={action.notice} />
+      <Feedback notice={action.notice} />
 
       <div className={styles.filterRow}>
         <Field label="Status">
